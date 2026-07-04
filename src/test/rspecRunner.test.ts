@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
-import { isSpecLine, activate, deactivate } from '../rspecRunner';
+import { isSpecLine, activate, deactivate, specRelativePath } from '../rspecRunner';
 import * as rdbgSockets from '../rdbgSockets';
 
 suite('Rspec Runner Test Suite', () => {
@@ -250,34 +250,20 @@ suite('Rspec Runner Test Suite', () => {
 		});
 	});
 
-	suite('path resolution logic', () => {
+	suite('specRelativePath', () => {
 		test('extracts relative path from full path with spec directory', () => {
-			// This tests the logic inside debugRubySpec and runRubySpec
-			const fullPath = '/workspace/project/spec/models/user_spec.rb';
-			const specIndex = fullPath.indexOf('spec/');
-			let relativePath: string;
-			
-			if (specIndex !== -1) {
-				relativePath = fullPath.substring(specIndex);
-			} else {
-				relativePath = require('path').basename(fullPath);
-			}
-			
-			assert.strictEqual(relativePath, 'spec/models/user_spec.rb');
+			const uri = { fsPath: '/workspace/project/spec/models/user_spec.rb' } as vscode.Uri;
+			assert.strictEqual(specRelativePath(uri), 'spec/models/user_spec.rb');
 		});
 
 		test('uses basename when no spec directory found', () => {
-			const fullPath = '/some/other/path/user_spec.rb';
-			const specIndex = fullPath.indexOf('spec/');
-			let relativePath: string;
-			
-			if (specIndex !== -1) {
-				relativePath = fullPath.substring(specIndex);
-			} else {
-				relativePath = require('path').basename(fullPath);
-			}
-			
-			assert.strictEqual(relativePath, 'user_spec.rb');
+			const uri = { fsPath: '/some/other/path/user_spec.rb' } as vscode.Uri;
+			assert.strictEqual(specRelativePath(uri), 'user_spec.rb');
+		});
+
+		test('uses substring from the first spec/ occurrence when there are multiple', () => {
+			const uri = { fsPath: '/workspace/spec/fixtures/spec/models/user_spec.rb' } as vscode.Uri;
+			assert.strictEqual(specRelativePath(uri), 'spec/fixtures/spec/models/user_spec.rb');
 		});
 	});
 

@@ -67,7 +67,20 @@ class SpecCodeLensProvider implements vscode.CodeLensProvider {
     }
 }
 
-let rspecTerminal: vscode.Terminal | undefined;
+/**
+ * Derives the path to pass to `rspec` for a spec file: the substring starting at the
+ * first `spec/` segment if present, otherwise just the file's basename.
+ * @param uri The URI of the spec file.
+ * @returns The relative (or basename) path to use in the rspec command.
+ */
+export function specRelativePath(uri: vscode.Uri): string {
+    const fullPath = uri.fsPath;
+    const specIndex = fullPath.indexOf('spec/');
+    if (specIndex !== -1) {
+        return fullPath.substring(specIndex);
+    }
+    return path.basename(fullPath);
+}
 
 /**
  * Activates the RSpec Runner extension, registering CodeLens providers and commands.
@@ -115,20 +128,9 @@ export function activate(context: vscode.ExtensionContext) {
  * @param uri The URI of the spec file.
  * @param line The line number to debug (0 for the whole file).
  */
-// Remove all usage of launchRdbgInTerminal and startRdbgDebugger, and replace with direct rdbg invocation and VS Code debug attach logic using ProcessTracker approach.
-
 async function debugRubySpec(uri: vscode.Uri, line: number) {
-    const fullPath = uri.fsPath;
-    const specIndex = fullPath.indexOf('spec/');
-    let relativePath: string;
-    if (specIndex !== -1) {
-        relativePath = fullPath.substring(specIndex);
-    } else {
-        relativePath = path.basename(fullPath);
-    }
-    if (!rspecTerminal) {
-        rspecTerminal = await getOrCreateTerminal('RSpec Runner');
-    }
+    const relativePath = specRelativePath(uri);
+    const rspecTerminal = await getOrCreateTerminal('RSpec Runner');
     // Build the rspec command with file and line
     const command = line === 0
         ? `bundle exec rspec ${relativePath}`
@@ -190,53 +192,15 @@ async function executeCommandWithOutputCapture(
  * @returns Promise that resolves when the command completes.
  */
 async function runRubySpec(uri: vscode.Uri, line: number): Promise<void> {
-    const fullPath = uri.fsPath;
-    const specIndex = fullPath.indexOf('spec/');
-    let relativePath: string;
-    if (specIndex !== -1) {
-        relativePath = fullPath.substring(specIndex);
-    } else {
-        relativePath = path.basename(fullPath);
-    }
-    
-    if (!rspecTerminal) {
-        rspecTerminal = await getOrCreateTerminal('RSpec Runner');
-    }
-    
+    const relativePath = specRelativePath(uri);
+    const rspecTerminal = await getOrCreateTerminal('RSpec Runner');
+
     const baseCommand = `HEADLESS=1 bundle exec rspec`;
     const rspecCommand = line === 0
         ? `${baseCommand} ${relativePath}`
         : `${baseCommand} ${relativePath}:${line + 1}`;
-    
-    await executeCommandWithOutputCapture(rspecTerminal, rspecCommand, (data) => {
-        console.log('RSpec output:', data);
-        
-        // DEBUGGER: Debugger can attach via UNIX domain socket (/var/folders/lp/wlkdydxs58qbz00vdx2bkdc80000gn/T/com.apple.shortcuts.mac-helper/rdbg-501/rdbg-70897)
-        // DEBUGGER: wait for debugger connection...
-         // extract the socket path from the output
-        const socketMatch = data.match(/DEBUGGER: Debugger can attach via UNIX domain socket\s*\(([^)]+)\)/);
-        if (socketMatch) {
-            const socketPath = socketMatch[1];
-            console.log('Debugger socket path:', socketPath);
-        }
 
-        // detect wait for debugger connection
-        if (data.includes('wait for debugger connection...')) {
-            console.log('Waiting for debugger connection...');
-            // Here you could implement logic to wait for the debugger to connect
-        }
-
-        // Parse for PID or other information
-        const pidMatch = data.match(/PID:\s*(\d+)/);
-        if (pidMatch) {
-            console.log('Found PID in output:', pidMatch[1]);
-        }
-        
-        // Check for test completion
-        if (data.includes('examples,') || data.includes('failures') || data.includes('Finished in')) {
-            console.log('RSpec test completed');
-        }
-  }, () => {});
+    await executeCommandWithOutputCapture(rspecTerminal, rspecCommand, () => {});
 }
 
 /**

@@ -20,17 +20,12 @@ export function workspaceHash(): string {
  * @returns Promise<vscode.Terminal>
  */
 export async function getOrCreateTerminal(name: string): Promise<vscode.Terminal> {
-    // Try to find an existing terminal with the given name
-    let terminal = vscode.window.terminals.find(t => t.name === name);
+    // Try to find an existing, still-open terminal with the given name
+    let terminal = vscode.window.terminals.find(t => t.name === name && t.exitStatus === undefined);
     if (!terminal) {
-      terminal = vscode.window.createTerminal(name);
-      terminal.show();
-      await new Promise(resolve => setTimeout(resolve, 3000));
-
       const workspaceFolder = vscode.workspace.workspaceFolders?.[0];
-      if (workspaceFolder) {
-        terminal.sendText(`cd "${workspaceFolder.uri.fsPath}"`);
-      }
+      terminal = vscode.window.createTerminal({ name, cwd: workspaceFolder?.uri.fsPath });
+      terminal.show();
     } else {
       // If the terminal already exists, just show it
       terminal.show();
