@@ -136,7 +136,7 @@ When a feature is enabled via checkbox, its whitelist environment variables are 
 
 - Ruby project with RSpec
 - Bundler for dependencies  
-- VS Code 1.80.0+
+- VS Code 1.93.0+
 - `debug` gem for debugging
 
 ---
