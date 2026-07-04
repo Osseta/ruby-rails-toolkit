@@ -128,6 +128,19 @@ export class CommandStateManager {
         this.onUpdate();
     }
 
+    /**
+     * Replaces the tracked command list (e.g. after the user edits app_commands.jsonc
+     * and refreshes). Triggers an immediate poll so newly added commands get state.
+     * @param commands The reloaded command list
+     */
+    public setCommands(commands: Command[]): void {
+        this.logger.debug('Updating CommandStateManager command list', { commandCount: commands.length });
+        this.commands = commands;
+        // Fire-and-forget: refresh state in the background so new commands are picked up
+        // immediately without blocking the synchronous refresh() caller.
+        void this.pollSessionStates();
+    }
+
     public dispose() {
         this.logger.info('Disposing CommandStateManager');
         if (this.pollingInterval) {

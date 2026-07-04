@@ -91,7 +91,6 @@ export class ProcessHelper {
           code: commandCode,
           command: 'sleep',
           args: ['2'],
-          options: { stdio: 'ignore' },
           additionalForbiddenVars
       });
       // Simulate stdout message so that the process is considered successful

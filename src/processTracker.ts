@@ -228,7 +228,6 @@ export class ProcessTracker {
      * @param code Unique code for the command
      * @param command Command to run
      * @param args Arguments for the command
-     * @param options Spawn options
      * @param additionalForbiddenVars Additional environment variables to exclude
      * @returns Promise that resolves with the spawned ChildProcess when the process is ready
      */
@@ -241,7 +240,6 @@ export class ProcessTracker {
         code: string,
         command: string,
         args?: string[],
-        options?: Record<string, unknown>,
         additionalForbiddenVars?: string[]
     }): Promise<ChildProcessWithoutNullStreams> {
         const logger = getLogger();

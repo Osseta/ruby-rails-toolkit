@@ -165,13 +165,18 @@ export class AppRunnerTreeDataProvider implements vscode.TreeDataProvider<AppCom
         this.commands = config.commands;
         this.logger.debug('Loaded app config', { commandCount: this.commands.length });
 
-        if (!this.getStateManager()) {
+        const stateManager = this.getStateManager();
+        if (!stateManager) {
           globalCommandStateManager = new CommandStateManager({
               onUpdate: () => {
                   this.logger.debug('CommandStateManager triggered tree view update');
                   this._onDidChangeTreeData.fire(null);
               }
           }, this.commands);
+        } else {
+          // Manager already exists: update its command list so newly added/removed
+          // commands from the reloaded config are tracked (not just the original list).
+          stateManager.setCommands(this.commands);
         }
 
         this.logger.debug('AppRunnerTreeDataProvider refresh complete');
@@ -226,6 +231,14 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
     const treeView = vscode.window.createTreeView('appRunnerTreeView', { treeDataProvider: provider });
     context.subscriptions.push(treeView);
     logger.debug('AppRunner TreeView created and registered');
+
+    // Dispose the CommandStateManager on deactivation. The manager is created lazily
+    // inside refresh(), so resolve it at dispose time rather than capturing it now.
+    context.subscriptions.push({
+        dispose: () => {
+            provider.getStateManager()?.dispose();
+        }
+    });
 
     // Set up callback for immediate tree view updates when locks are acquired
     setOnLockAcquiredCallback(async () => {

@@ -172,6 +172,38 @@ suite('CommandStateManager Tests', () => {
         assert.strictEqual(state.isLocked, false);
     });
 
+    test('should track state for commands added via setCommands after config reload', async () => {
+        // Setup: only the original commands are running-aware initially
+        isRunningStub.returns(false);
+        getTerminationReasonStub.returns('none');
+        hasOutputChannelStub.returns(false);
+
+        // A brand new command that did not exist when the manager was constructed
+        const newCommand: Command = {
+            code: 'TEST_CMD_NEW',
+            description: 'Newly Added Command',
+            command: 'rails console',
+            commandType: 'ruby'
+        };
+        isRunningStub.withArgs('TEST_CMD_NEW').returns(true);
+
+        // Act: Create manager with the original list, then simulate a config reload
+        manager = new CommandStateManager({ onUpdate: onUpdateCallback }, mockCommands);
+        await new Promise(resolve => setTimeout(resolve, 10));
+
+        // Before setCommands, the new command is unknown so it returns the default state
+        const before = manager.getButtonState('TEST_CMD_NEW');
+        assert.strictEqual(before.exists, false, 'New command should be untracked before setCommands');
+
+        // Simulate provider.refresh() picking up the edited app_commands.jsonc
+        manager.setCommands([...mockCommands, newCommand]);
+        await new Promise(resolve => setTimeout(resolve, 10));
+
+        // Assert: the newly added command now has its running state tracked
+        const after = manager.getButtonState('TEST_CMD_NEW');
+        assert.strictEqual(after.exists, true, 'New command state should be tracked after setCommands');
+    });
+
     test('should dispose properly and stop polling', () => {
         // Setup: Spy on clearInterval to verify it's called
         const clearIntervalSpy = sandbox.spy(global, 'clearInterval');

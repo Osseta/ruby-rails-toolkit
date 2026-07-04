@@ -85,7 +85,10 @@ export function deactivate() {
     deactivateRspecRunner();
     // Clean up any file locks owned by this process
     FileLockManager.cleanup();
-    
+
+    // Dispose of any output channels created for tracked processes
+    ProcessTracker.disposeAllOutputChannels();
+
     // Dispose of the logger
     getLogger().dispose();
 }

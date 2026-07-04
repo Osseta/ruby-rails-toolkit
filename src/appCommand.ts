@@ -298,7 +298,6 @@ export async function runCommand(command: Command, waitFlag: string = '-n') {
             code: command.code,
             command: commandToRun,
             args: [],
-            options: { stdio: 'ignore' },
             additionalForbiddenVars
         });
 
@@ -339,7 +338,6 @@ export async function runAndDebugCommand(command: Command) {
             code: command.code,
             command: commandToRun,
             args: [],
-            options: { stdio: 'ignore' },
             additionalForbiddenVars
         });
 

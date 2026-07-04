@@ -26,7 +26,7 @@ export type ProcessState = {
   forbiddenVarsMismatch: boolean;
 };
 
-export const defaultProcessState: ProcessState = {
+export const defaultProcessState: ProcessState = Object.freeze({
   exists: false,
   debugActive: false,
   terminationReason: 'none',  // Default to 'none' for no termination reason
@@ -34,7 +34,7 @@ export const defaultProcessState: ProcessState = {
   isLocked: false,
   workspaceHash: undefined,
   forbiddenVarsMismatch: false,
-};
+});
 
 export type Command = {
   code: string;
