@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as path from 'path';
 
 export class FsHelper {
     static existsSync(filePath: string): boolean {
@@ -74,11 +73,11 @@ export class FsHelper {
         fs.accessSync(filePath, mode);
     }
 
-    static createReadStream(filePath: string, options?: any): fs.ReadStream {
+    static createReadStream(filePath: string, options?: Parameters<typeof fs.createReadStream>[1]): fs.ReadStream {
         return fs.createReadStream(filePath, options);
     }
 
-    static createWriteStream(filePath: string, options?: any): fs.WriteStream {
+    static createWriteStream(filePath: string, options?: Parameters<typeof fs.createWriteStream>[1]): fs.WriteStream {
         return fs.createWriteStream(filePath, options);
     }
 }

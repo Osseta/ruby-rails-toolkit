@@ -1,5 +1,4 @@
 import * as path from 'path';
-import * as vscode from 'vscode';
 import { ProcessTracker } from './processTracker';
 import { FsHelper } from './fsHelper';
 
@@ -55,8 +54,8 @@ export class FileLockManager {
                 }
                 
                 return;
-            } catch (error: any) {
-                if (error.code === 'EEXIST') {
+            } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
                     // Lock file exists, check if the process that created it is still alive
                     try {
                         const lockContent = FsHelper.readFileSync(lockFilePath, 'utf8');

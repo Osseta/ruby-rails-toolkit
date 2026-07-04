@@ -1,5 +1,3 @@
-import { exec } from 'child_process';
-import { promisify } from 'util';
 import * as vscode from 'vscode';
 import { listRdbgSocks, unlinkSocket, extractPidFromRdbgSocketPath } from './utils';
 import { RdbgSocketPath } from './types';
@@ -44,7 +42,7 @@ export async function checkAndCleanRdbgSocket(socket: RdbgSocketPath): Promise<b
             throw new Error('Socket path is null');
         }
         pid = extractPidFromRdbgSocketPath(socket);
-    } catch (e: any) {
+    } catch {
         // If PID cannot be extracted, treat as stale and delete
         await unlinkSocket(socket);
         return false;
@@ -53,7 +51,7 @@ export async function checkAndCleanRdbgSocket(socket: RdbgSocketPath): Promise<b
     try {
         process.kill(pid, 0); // Does not actually kill, just checks if process exists
         return true;
-    } catch (e: any) {
+    } catch {
         // Process does not exist, so socket is stale
         await unlinkSocket(socket);
         return false;
@@ -84,7 +82,7 @@ export async function findRdbgSocketForSession(sessionSuffix: string): Promise<R
         if (line) {
             return line.trim();
         }
-    } catch (e) {
+    } catch {
         // Ignore errors, return null
     }
     return null;
@@ -100,9 +98,9 @@ export async function findRdbgSocketForSession(sessionSuffix: string): Promise<R
 export async function waitForRdbgSessionAndGetSocket(sessionSuffix: string, timeoutMs: number = 10000, pollIntervalMs: number = 250): Promise<string | null> {
     // Debug: list initial rdbg sockets
     try {
-        const { stdout: initialStdout } = await listRdbgSocks();
-    } catch (e) {
-        vscode.window.showErrorMessage('Error listing initial rdbg sockets');
+        await listRdbgSocks();
+    } catch {
+        void vscode.window.showErrorMessage('Error listing initial rdbg sockets');
     }
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {

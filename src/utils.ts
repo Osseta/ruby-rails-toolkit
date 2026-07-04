@@ -62,7 +62,7 @@ export async function getLsofOutputForSocket(socket: RdbgSocketPath): Promise<st
  */
 export async function unlinkSocket(socket: RdbgSocketPath): Promise<void> {
     if (socket === null) { return; }
-    await FsHelper.unlinkSync(socket);
+    FsHelper.unlinkSync(socket);
 }
 
 /**

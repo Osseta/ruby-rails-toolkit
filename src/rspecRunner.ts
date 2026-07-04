@@ -1,12 +1,8 @@
 import * as vscode from 'vscode';
-import * as os from 'os';
-import * as fs from 'fs';
 import * as path from 'path';
-import { waitForRdbgSessionAndGetSocket, RDBG_SOCK_DIR, ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix } from './rdbgSockets';
+import { ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix } from './rdbgSockets';
 import { getOrCreateTerminal } from './utils';
-import { listRdbgSocks } from './utils';
 import { waitForRdbgSocket, startVSCodeDebugSession } from './appCommand';
-import { ProcessTracker } from './processTracker';
 
 // Utility: determine if a line is a spec/test line
 /**
@@ -48,7 +44,7 @@ class SpecCodeLensProvider implements vscode.CodeLensProvider {
      * @param _token Cancellation token (unused).
      * @returns An array of CodeLenses for spec lines.
      */
-    provideCodeLenses(document: vscode.TextDocument, _token: vscode.CancellationToken): vscode.ProviderResult<vscode.CodeLens[]> {
+    provideCodeLenses(document: vscode.TextDocument): vscode.ProviderResult<vscode.CodeLens[]> {
         if (!document.fileName.endsWith('_spec.rb')) {
             return [];
         }
@@ -103,7 +99,8 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('rspec-runner.debugEntireRubySpec', () => {
             const editor = vscode.window.activeTextEditor;
             if (editor && editor.document.fileName.endsWith('_spec.rb')) {
-                debugRubySpec(editor.document.uri, 0);
+                // Fire-and-forget: command handler; VS Code does not await the callback.
+                void debugRubySpec(editor.document.uri, 0);
             }
         })
     );
@@ -211,10 +208,7 @@ async function runRubySpec(uri: vscode.Uri, line: number): Promise<void> {
         ? `${baseCommand} ${relativePath}`
         : `${baseCommand} ${relativePath}:${line + 1}`;
     
-    let capturedOutput = '';
-    
-    executeCommandWithOutputCapture(rspecTerminal, rspecCommand, (data) => {
-        capturedOutput += data;
+    await executeCommandWithOutputCapture(rspecTerminal, rspecCommand, (data) => {
         console.log('RSpec output:', data);
         
         // DEBUGGER: Debugger can attach via UNIX domain socket (/var/folders/lp/wlkdydxs58qbz00vdx2bkdc80000gn/T/com.apple.shortcuts.mac-helper/rdbg-501/rdbg-70897)

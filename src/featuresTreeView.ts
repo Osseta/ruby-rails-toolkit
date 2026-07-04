@@ -59,7 +59,9 @@ export class FeaturesTreeDataProvider implements vscode.TreeDataProvider<Feature
     constructor(featureStateManager: FeatureStateManager) {
         this.featureStateManager = featureStateManager;
         this.logger.info('Creating FeaturesTreeDataProvider');
-        this.refresh();
+        // Fire-and-forget: constructors cannot await; refresh only reloads config and
+        // fires the tree-data change event.
+        void this.refresh();
     }
 
     /**
@@ -110,9 +112,9 @@ export class FeaturesTreeDataProvider implements vscode.TreeDataProvider<Feature
         await this.featureStateManager.setFeatureEnabled(item.feature.code, enabled);
         
         this.logger.info(`Feature ${item.feature.code} ${enabled ? 'enabled' : 'disabled'} by user`);
-        
+
         // Refresh the tree to update the display
-        this.refresh();
+        await this.refresh();
     }
 
     /**

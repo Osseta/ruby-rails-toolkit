@@ -56,28 +56,28 @@ export class AppCommandTreeItem extends vscode.TreeItem {
         if (safeState.isLocked) {
             if (safeState.exists) {
                 // use orange colour as waiting to stop or debug
-                this.iconPath = new (vscode as any).ThemeIcon('loading~spin', new vscode.ThemeColor('appRunner.differentWorkspace.foreground'));
+                this.iconPath = new vscode.ThemeIcon('loading~spin', new vscode.ThemeColor('appRunner.differentWorkspace.foreground'));
             } else {
                 // use green as waiting to run
-                this.iconPath = new (vscode as any).ThemeIcon('loading~spin', new vscode.ThemeColor('appRunner.runningCommand.foreground'));
+                this.iconPath = new vscode.ThemeIcon('loading~spin', new vscode.ThemeColor('appRunner.runningCommand.foreground'));
             }
         } else if (safeState.exists) {
             if (isDifferentWorkspace) {
                 // Orange icon for processes from different workspace
-                this.iconPath = new (vscode as any).ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.differentWorkspace.foreground'));
+                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.differentWorkspace.foreground'));
             } else if (safeState.forbiddenVarsMismatch) {
-                this.iconPath = new (vscode as any).ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.forbiddenVarsMismatch.foreground'));
+                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.forbiddenVarsMismatch.foreground'));
             } else if (safeState.debugActive) {
                 // Blue icon for processes with active debugging
-                this.iconPath = new (vscode as any).ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.debuggingActive.foreground'));
+                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.debuggingActive.foreground'));
             } else {
                 // Green icon for processes from current workspace
-                this.iconPath = new (vscode as any).ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.runningCommand.foreground'));
+                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.runningCommand.foreground'));
             }
         } else if (safeState.terminationReason === 'crashed') {
-            this.iconPath = new (vscode as any).ThemeIcon('testing-error-icon', new vscode.ThemeColor('errorForeground'));
+            this.iconPath = new vscode.ThemeIcon('testing-error-icon', new vscode.ThemeColor('errorForeground'));
         } else {
-            this.iconPath = new (vscode as any).ThemeIcon('circle-large-outline');
+            this.iconPath = new vscode.ThemeIcon('circle-large-outline');
         }
         
         // Set contextValue based on new button visibility rules
@@ -138,7 +138,9 @@ export class AppRunnerTreeDataProvider implements vscode.TreeDataProvider<AppCom
 
     constructor() {
         this.logger.info('Creating AppRunnerTreeDataProvider');
-        this.refresh();
+        // Fire-and-forget: constructors cannot await; refresh reloads config and lazily
+        // creates the CommandStateManager.
+        void this.refresh();
     }
 
     public state(commandCode: string): ProcessState {
@@ -249,8 +251,9 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
                 }
             }
         }
-        
-        provider.refresh();
+
+        // Fire-and-forget: event-handler UI refresh; must not block VS Code's event dispatch.
+        void provider.refresh();
     }));
     context.subscriptions.push(vscode.debug.onDidTerminateDebugSession((session) => {
         logger.debug('Debug session terminated, refreshing tree view', { sessionType: session.type, sessionName: session.name });
@@ -263,8 +266,9 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
                 logger.debug('Unregistered debug session from state manager', { sessionId: session.id });
             }
         }
-        
-        provider.refresh();
+
+        // Fire-and-forget: event-handler UI refresh; must not block VS Code's event dispatch.
+        void provider.refresh();
     }));
 
     context.subscriptions.push(vscode.commands.registerCommand('appRunner.refresh', async () => {
@@ -306,11 +310,13 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
     }));
     context.subscriptions.push(vscode.commands.registerCommand('appRunner.runAll', async () => {
         const config = loadAppConfig();
+        const runPromises: Promise<void>[] = [];
         for (const cmd of config.commands) {
             if (!ProcessTracker.isRunning(cmd.code)) {
-                runCommand(cmd);
+                runPromises.push(runCommand(cmd));
             }
         }
+        await Promise.all(runPromises);
         await provider.refresh();
     }));
     context.subscriptions.push(vscode.commands.registerCommand('appRunner.stopAll', async () => {
@@ -407,11 +413,11 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
                     
                     vscode.window.showInformationMessage('App commands configuration created with default settings!');
                 } catch (saveError) {
-                    vscode.window.showErrorMessage(`Failed to create app commands configuration: ${saveError}`);
+                    vscode.window.showErrorMessage(`Failed to create app commands configuration: ${String(saveError)}`);
                 }
             }
         } catch (error) {
-            vscode.window.showErrorMessage(`Failed to open app commands settings: ${error}`);
+            vscode.window.showErrorMessage(`Failed to open app commands settings: ${String(error)}`);
         }
     }));
     

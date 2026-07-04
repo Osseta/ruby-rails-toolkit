@@ -206,7 +206,11 @@ export class ProcessTracker {
             const content = FsHelper.readFileSync(stateFile, 'utf8').trim();
             // Handle both old format (string) and new format (JSON)
             if (content.startsWith('{')) {
-                return JSON.parse(content);
+                return JSON.parse(content) as {
+                    terminationReason?: ProcessTerminationReason,
+                    workspaceHash?: string,
+                    additionalForbiddenVars?: string[]
+                };
             } else {
                 // Old format - just termination reason as string
                 return { terminationReason: content as ProcessTerminationReason };
@@ -228,17 +232,16 @@ export class ProcessTracker {
      * @param additionalForbiddenVars Additional environment variables to exclude
      * @returns Promise that resolves with the spawned ChildProcess when the process is ready
      */
-    static async spawnAndTrack({ 
-        code, 
-        command, 
-        args = [], 
-        options = {},
+    static async spawnAndTrack({
+        code,
+        command,
+        args = [],
         additionalForbiddenVars = []
-    }: { 
-        code: string, 
-        command: string, 
-        args?: string[], 
-        options?: any,
+    }: {
+        code: string,
+        command: string,
+        args?: string[],
+        options?: Record<string, unknown>,
         additionalForbiddenVars?: string[]
     }): Promise<ChildProcessWithoutNullStreams> {
         const logger = getLogger();
@@ -307,8 +310,7 @@ export class ProcessTracker {
             
             // Wait for the process to actually start before writing PID file and resolving
             let hasStarted = false;
-            let startupTimer: NodeJS.Timeout;
-            
+
             const markAsStarted = () => {
                 if (hasStarted) {
                     return;
@@ -340,7 +342,7 @@ export class ProcessTracker {
             child.stderr?.once('data', onData);
             
             // Fallback: consider started after a delay even without output
-            startupTimer = setTimeout(() => {
+            const startupTimer = setTimeout(() => {
                // reject(new Error(`Process ${code} did not produce output within 5 seconds, assuming it has started.`));
                 markAsStarted();
             }, 5000);
@@ -593,7 +595,7 @@ export class ProcessTracker {
             for (const file of stateFiles) {
                 FsHelper.unlinkSync(path.join(this.getStateDir(), file));
             }
-        } catch (error) {
+        } catch {
             // Directory might not exist or be empty, which is fine
         }
     }
@@ -602,7 +604,7 @@ export class ProcessTracker {
      * Disposes of all output channels.
      */
     static disposeAllOutputChannels(): void {
-        for (const [code, outputChannel] of this.outputChannels) {
+        for (const [, outputChannel] of this.outputChannels) {
             outputChannel.dispose();
         }
         this.outputChannels.clear();
@@ -645,7 +647,7 @@ export class ProcessTracker {
             const filePathPattern = /(?:^|\s|"|')((?:\/)?(?:[a-zA-Z_][a-zA-Z0-9_-]*\/)*[a-zA-Z_][a-zA-Z0-9_.-]*\.[a-zA-Z0-9]+(?::\d+(?::[^\s"']*)?)?)/g;
             
             let processedLine = line;
-            let trimmedLine = line.trim();
+            const trimmedLine = line.trim();
             
             // Handle Rails render commands first
             if (trimmedLine.startsWith('Rendered') && !line.includes('file://') && !trimmedLine.startsWith('Rendering')) {
@@ -673,7 +675,7 @@ export class ProcessTracker {
             // is not a StatsD log line, and does not contain 'Rendered' to avoid matching
             // rails view rendering log which don't include full file information.
             else if (!line.includes('file://') && !line.includes('[StatsD]') && !trimmedLine.startsWith('Rendering layout')) {
-                processedLine = line.replace(filePathPattern, (match, path) => {
+                processedLine = line.replace(filePathPattern, (match: string, path: string) => {
                     // Check if the path is a valid file (has extension) and is either:
                     // 1. Has a path separator (directory/file.ext)
                     // 2. Is an absolute path (/file.ext)

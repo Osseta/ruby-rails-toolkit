@@ -1,9 +1,8 @@
-import * as vscode from 'vscode';
 import { activate as activateRspecRunner, deactivate as deactivateRspecRunner } from './rspecRunner';
-import { AppRunnerTreeDataProvider, registerAppRunnerTreeView } from './appRunner';
+import { registerAppRunnerTreeView } from './appRunner';
 import { FileLockManager } from './fileLockManager';
 import { ProcessTracker } from './processTracker';
-import { getLogger, LogLevel } from './logger';
+import { getLogger } from './logger';
 import { ExtensionVscodeWrapper, defaultExtensionVscodeWrapper } from './extensionVscodeWrapper';
 import { FeatureStateManager } from './featureStateManager';
 import { registerFeaturesTreeView } from './featuresTreeView';
@@ -17,7 +16,9 @@ function applyOutputChannelConfiguration(vscodeWrapper: ExtensionVscodeWrapper =
     const config = vscodeWrapper.getConfiguration('rubyToolkit');
     const hideAnsiPunctuation = config.get<boolean>('hideAnsiPunctuation', true);
     const editorConfig = vscodeWrapper.getConfiguration("", { languageId: "Log" });
-    editorConfig.update("editor.renderControlCharacters", !hideAnsiPunctuation, vscodeWrapper.ConfigurationTarget.Global, true);
+    // Fire-and-forget: updating the editor config is a best-effort side effect during
+    // activation/config-change and must not block the caller.
+    void editorConfig.update("editor.renderControlCharacters", !hideAnsiPunctuation, vscodeWrapper.ConfigurationTarget.Global, true);
 }
 
 export function activate(context: import('vscode').ExtensionContext, vscodeWrapper: ExtensionVscodeWrapper = defaultExtensionVscodeWrapper) {
@@ -60,12 +61,15 @@ export function activate(context: import('vscode').ExtensionContext, vscodeWrapp
         }
         
         if (event.affectsConfiguration('rubyToolkit.disableRspecIntegration')) {
-            vscodeWrapper.showInformationMessage(
+            // Fire-and-forget: this is a user-facing notification in an event handler;
+            // we don't block the config-change listener on the user's response.
+            void vscodeWrapper.showInformationMessage(
                 'RSpec integration setting changed. Please reload the window for changes to take effect.',
                 'Reload Window'
             ).then(selection => {
                 if (selection === 'Reload Window') {
-                    vscodeWrapper.executeCommand('workbench.action.reloadWindow');
+                    // Fire-and-forget: reloading the window tears down this handler anyway.
+                    void vscodeWrapper.executeCommand('workbench.action.reloadWindow');
                 }
             });
         }

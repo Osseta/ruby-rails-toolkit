@@ -15,7 +15,7 @@ export class ExtensionVscodeWrapper {
     /**
      * Registers a configuration change listener
      */
-    onDidChangeConfiguration(listener: (e: vscode.ConfigurationChangeEvent) => any): vscode.Disposable {
+    onDidChangeConfiguration(listener: (e: vscode.ConfigurationChangeEvent) => unknown): vscode.Disposable {
         return vscode.workspace.onDidChangeConfiguration(listener);
     }
 
@@ -29,7 +29,7 @@ export class ExtensionVscodeWrapper {
     /**
      * Executes a VS Code command
      */
-    async executeCommand(command: string, ...rest: any[]): Promise<any> {
+    async executeCommand(command: string, ...rest: unknown[]): Promise<unknown> {
         return vscode.commands.executeCommand(command, ...rest);
     }
 

@@ -47,7 +47,7 @@ export class Logger {
      * @param message The message to log
      * @param data Optional additional data to log
      */
-    public trace(message: string, data?: any): void {
+    public trace(message: string, data?: unknown): void {
         if (data !== undefined) {
             this.outputChannel.trace(message, data);
         } else {
@@ -60,7 +60,7 @@ export class Logger {
      * @param message The message to log
      * @param data Optional additional data to log
      */
-    public debug(message: string, data?: any): void {
+    public debug(message: string, data?: unknown): void {
         if (data !== undefined) {
             this.outputChannel.debug(message, data);
         } else {
@@ -73,7 +73,7 @@ export class Logger {
      * @param message The message to log
      * @param data Optional additional data to log
      */
-    public info(message: string, data?: any): void {
+    public info(message: string, data?: unknown): void {
         if (data !== undefined) {
             this.outputChannel.info(message, data);
         } else {
@@ -86,7 +86,7 @@ export class Logger {
      * @param message The message to log
      * @param data Optional additional data to log
      */
-    public warn(message: string, data?: any): void {
+    public warn(message: string, data?: unknown): void {
         if (data !== undefined) {
             this.outputChannel.warn(message, data);
         } else {
@@ -99,7 +99,7 @@ export class Logger {
      * @param message The message to log
      * @param data Optional additional data to log
      */
-    public error(message: string, data?: any): void {
+    public error(message: string, data?: unknown): void {
         if (data !== undefined) {
             this.outputChannel.error(message, data);
         } else {

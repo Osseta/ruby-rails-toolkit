@@ -1,9 +1,8 @@
 import * as vscode from 'vscode';
 import { ProcessTracker } from './processTracker';
 import { FileLockManager } from './fileLockManager';
-import type { ProcessState } from './types';
+import type { Command, ProcessState } from './types';
 import { defaultProcessState } from './types';
-import { workspaceHash } from './utils';
 import { getLogger } from './logger';
 import { getFeatureStateManager, loadAppConfig } from './appCommand';
 
@@ -14,22 +13,22 @@ import { getFeatureStateManager, loadAppConfig } from './appCommand';
  */
 export class CommandStateManager {
     private buttonStates: Record<string, ProcessState> = {};
-    private commands: any[];
-    private pollingInterval: any;
+    private commands: Command[];
+    private pollingInterval: ReturnType<typeof setInterval> | null = null;
     private onUpdate: () => void;
     private logger = getLogger();
     private activeDebugSessions: Map<string, vscode.DebugSession> = new Map();
 
-    constructor({ onUpdate }: { onUpdate: () => void }, commands: any[]) {
+    constructor({ onUpdate }: { onUpdate: () => void }, commands: Command[]) {
         this.onUpdate = onUpdate;
         this.commands = commands;
         this.logger.debug('CommandStateManager constructor called', { commandCount: commands.length });
-        
+
         // Start polling immediately to ensure pollingInterval is set
         this.startPolling();
-        
-        // Initialize states asynchronously
-        this.init();
+
+        // Initialize states asynchronously (fire-and-forget: constructors cannot await).
+        void this.init();
     }
 
     private async init() {
@@ -40,14 +39,12 @@ export class CommandStateManager {
     }
 
     private async pollSessionStates() {
-        const currentWorkspace = workspaceHash();
-        // this.logger.debug('Polling session states', { 
-        //     currentWorkspace,
-        //     commandCount: this.commands.length 
+        // this.logger.debug('Polling session states', {
+        //     commandCount: this.commands.length
         // });
         let hasChanged = false;
-        
-        this.commands.forEach((cmd: any) => {
+
+        this.commands.forEach((cmd) => {
             const exists = ProcessTracker.isRunning(cmd.code);
             let terminationReason = ProcessTracker.getTerminationReason(cmd.code);
             const hasOutputChannel = ProcessTracker.hasOutputChannel(cmd.code);
@@ -84,7 +81,7 @@ export class CommandStateManager {
 
     private startPolling() {
         this.logger.info('Starting CommandStateManager polling (2 second interval)');
-        this.pollingInterval = setInterval(() => this.pollSessionStates(), 2000);
+        this.pollingInterval = setInterval(() => { void this.pollSessionStates(); }, 2000);
     }
 
     private setButtonState(code: string, state: ProcessState): boolean {
@@ -148,7 +145,9 @@ export class CommandStateManager {
     public registerDebugSession(commandCode: string, session: vscode.DebugSession): void {
         this.activeDebugSessions.set(commandCode, session);
         this.logger.debug(`Registered debug session for ${commandCode}`, { sessionId: session.id });
-        this.pollSessionStates(); // Update states immediately
+        // Fire-and-forget: refresh state in the background; the debug-session event
+        // handler must not block on the poll completing.
+        void this.pollSessionStates(); // Update states immediately
     }
 
     /**
@@ -161,7 +160,9 @@ export class CommandStateManager {
             if (storedSession.id === session.id) {
                 this.activeDebugSessions.delete(commandCode);
                 this.logger.debug(`Unregistered debug session for ${commandCode}`, { sessionId: session.id });
-                this.pollSessionStates(); // Update states immediately
+                // Fire-and-forget: refresh state in the background; the debug-session event
+                // handler must not block on the poll completing.
+                void this.pollSessionStates(); // Update states immediately
                 break;
             }
         }

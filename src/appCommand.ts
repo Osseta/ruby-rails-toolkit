@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { listRdbgSocks } from './utils';
 import { getLogger } from './logger';
 import { FsHelper } from './fsHelper';
-import { checkAndCleanRdbgSocket, RDBG_SOCK_DIR, ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix } from './rdbgSockets';
+import { checkAndCleanRdbgSocket, ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix } from './rdbgSockets';
 
 const APP_COMMANDS_FILENAME = 'app_commands.jsonc';
 const VSCODE_DIR = '.vscode';
@@ -76,7 +76,7 @@ export function loadAppConfig(): AppConfig {
         return getDefaultAppConfig();
     }
     const content = FsHelper.readFileSync(filePath, 'utf8');
-    return JSON5.parse(content) as AppConfig;
+    return JSON5.parse(content);
 }
 
 /**
@@ -379,7 +379,7 @@ async function showOutputChannelIfEnabled(commandCode: string): Promise<void> {
  */
 export async function waitForRdbgSocket(sessionName: string, maxRetries: number = 10, retryInterval: number = 500): Promise<string> {
     let socketFile: string | undefined;
-    let lastSocksResult: any;
+    let lastSocksResult: { stdout: string } | undefined;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
         try {
@@ -401,7 +401,7 @@ export async function waitForRdbgSocket(sessionName: string, maxRetries: number 
         } catch (error) {
             // If this is the last attempt, let the error propagate
             if (attempt === maxRetries - 1) {
-                throw new Error(`Failed to find rdbg socket for ${sessionName} session after ${maxRetries} attempts\nLast error: ${error}\nAvailable sockets:\n${lastSocksResult?.stdout || 'Unable to list sockets'}`);
+                throw new Error(`Failed to find rdbg socket for ${sessionName} session after ${maxRetries} attempts\nLast error: ${String(error)}\nAvailable sockets:\n${lastSocksResult?.stdout || 'Unable to list sockets'}`);
             }
             // Otherwise, wait and try again
             await new Promise(resolve => setTimeout(resolve, retryInterval));
