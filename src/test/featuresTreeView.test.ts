@@ -5,6 +5,7 @@ import { FeaturesTreeDataProvider, FeatureTreeItem } from '../featuresTreeView';
 import { FeatureStateManager } from '../featureStateManager';
 import { Feature } from '../types';
 import * as appCommand from '../appCommand';
+import { ensureVscodeShims } from './helpers/vscodeShims';
 
 suite('Features TreeView Tests', () => {
     let sandbox: sinon.SinonSandbox;
@@ -37,69 +38,8 @@ suite('Features TreeView Tests', () => {
     setup(() => {
         sandbox = sinon.createSandbox();
 
-        // Mock vscode.EventEmitter properly
-        if (!vscode.EventEmitter) {
-            (vscode as any).EventEmitter = function(this: any) {
-                const self = this;
-                self._listeners = [];
-                self.event = function(listener: any) {
-                    self._listeners.push(listener);
-                    return { dispose: function() {} };
-                };
-                self.fire = function(data: any) {
-                    self._listeners.forEach(function(listener: any) {
-                        listener(data);
-                    });
-                };
-                return self;
-            };
-        }
-
-        // Mock vscode.TreeItemCheckboxState
-        if (!vscode.TreeItemCheckboxState) {
-            (vscode as any).TreeItemCheckboxState = {
-                Checked: 1,
-                Unchecked: 0
-            };
-        }
-
-        // Mock vscode.TreeItemCollapsibleState
-        if (!vscode.TreeItemCollapsibleState) {
-            (vscode as any).TreeItemCollapsibleState = {
-                None: 0,
-                Collapsed: 1,
-                Expanded: 2
-            };
-        }
-
-        // Mock vscode.TreeItem
-        if (!vscode.TreeItem) {
-            (vscode as any).TreeItem = class {
-                constructor(label: string, collapsibleState: any) {
-                    (this as any).label = label;
-                    (this as any).collapsibleState = collapsibleState;
-                }
-            };
-        }
-
-        // Mock vscode.ThemeIcon
-        if (!vscode.ThemeIcon) {
-            (vscode as any).ThemeIcon = class {
-                constructor(id: string, color?: any) {
-                    (this as any).id = id;
-                    (this as any).color = color;
-                }
-            };
-        }
-
-        // Mock vscode.ThemeColor
-        if (!vscode.ThemeColor) {
-            (vscode as any).ThemeColor = class {
-                constructor(id: string) {
-                    (this as any).id = id;
-                }
-            };
-        }
+        // Install shared VS Code API shims for tree views
+        ensureVscodeShims();
 
         // Mock extension context
         mockContext = {

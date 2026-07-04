@@ -5,6 +5,7 @@ import * as rspecRunner from '../rspecRunner';
 import * as appRunner from '../appRunner';
 import { ProcessTracker } from '../processTracker';
 import { ExtensionVscodeWrapper } from '../extensionVscodeWrapper';
+import { ensureVscodeShims } from './helpers/vscodeShims';
 
 suite('Extension Activation Tests', () => {
     let sandbox: sinon.SinonSandbox;
@@ -18,56 +19,10 @@ suite('Extension Activation Tests', () => {
 
     setup(() => {
         sandbox = sinon.createSandbox();
-        
-        // Mock vscode.EventEmitter for features tree view
-        if (!vscode.EventEmitter) {
-            (vscode as any).EventEmitter = function(this: any) {
-                const self = this;
-                self._listeners = [];
-                self.event = function(listener: any) {
-                    self._listeners.push(listener);
-                    return { dispose: function() {} };
-                };
-                self.fire = function(data: any) {
-                    self._listeners.forEach(function(listener: any) {
-                        listener(data);
-                    });
-                };
-                return self;
-            };
-        }
 
-        // Mock other VS Code components for tree views
-        if (!vscode.TreeItemCheckboxState) {
-            (vscode as any).TreeItemCheckboxState = { Checked: 1, Unchecked: 0 };
-        }
-        if (!vscode.TreeItemCollapsibleState) {
-            (vscode as any).TreeItemCollapsibleState = { None: 0, Collapsed: 1, Expanded: 2 };
-        }
-        if (!vscode.TreeItem) {
-            (vscode as any).TreeItem = class {
-                constructor(label: string, collapsibleState: any) {
-                    (this as any).label = label;
-                    (this as any).collapsibleState = collapsibleState;
-                }
-            };
-        }
-        if (!vscode.ThemeIcon) {
-            (vscode as any).ThemeIcon = class {
-                constructor(id: string, color?: any) {
-                    (this as any).id = id;
-                    (this as any).color = color;
-                }
-            };
-        }
-        if (!vscode.ThemeColor) {
-            (vscode as any).ThemeColor = class {
-                constructor(id: string) {
-                    (this as any).id = id;
-                }
-            };
-        }
-        
+        // Install shared VS Code API shims for tree views
+        ensureVscodeShims();
+
         // Mock VS Code workspace configuration
         mockConfig = {
             get: sandbox.stub(),
@@ -106,19 +61,24 @@ suite('Extension Activation Tests', () => {
         mockVscodeWrapper.showInformationMessage.resolves('Reload Window' as any);
         mockVscodeWrapper.executeCommand.resolves();
         
-        // Mock vscode.window for tree view creation
+        // Stub tree view creation so registerFeaturesTreeView does not touch the real
+        // VS Code view registry. Stubbed unconditionally (and restored in teardown) so
+        // this suite does not depend on any other suite having pre-installed the shim.
         if (!vscode.window.createTreeView) {
-            (vscode.window as any).createTreeView = sandbox.stub().returns({
-                onDidChangeCheckboxState: sandbox.stub().returns({ dispose: sandbox.stub() }),
-                dispose: sandbox.stub()
-            });
+            (vscode.window as any).createTreeView = () => ({});
         }
-        
-        // Mock vscode.commands for command registration
+        sandbox.stub(vscode.window, 'createTreeView').returns({
+            onDidChangeCheckboxState: sandbox.stub().returns({ dispose: sandbox.stub() }),
+            dispose: sandbox.stub()
+        } as any);
+
+        // Stub command registration so repeated activate() calls across tests do not throw
+        // 'command already exists' against the real VS Code command registry.
         if (!vscode.commands.registerCommand) {
-            (vscode.commands as any).registerCommand = sandbox.stub().returns({ dispose: sandbox.stub() });
+            (vscode.commands as any).registerCommand = () => ({ dispose: () => {} });
         }
-        
+        sandbox.stub(vscode.commands, 'registerCommand').returns({ dispose: sandbox.stub() } as any);
+
         // Set up default configuration values
         mockConfig.get.withArgs('hideAnsiPunctuation', true).returns(true);
         mockConfig.get.withArgs('disableRspecIntegration', true).returns(true);

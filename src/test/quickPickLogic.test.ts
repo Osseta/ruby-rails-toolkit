@@ -145,23 +145,6 @@ suite('QuickPick Logic Tests', () => {
         });
     });
 
-    // Note: QuickPick logic remains unchanged - it still uses the original comprehensive logic
-    // The QuickPick should continue to show all relevant actions regardless of button visibility
-    suite('QuickPick logic remains comprehensive (unchanged)', () => {
-        test('QuickPick logic validation - comprehensive actions available', () => {
-            // This test validates that QuickPick logic is independent of button display rules
-            // The QuickPick should show all contextually appropriate actions:
-            // - Not running: Run, Show Output (if available)
-            // - Running + not debugging: Stop, Debug (Ruby only), Show Output
-            // - Running + debugging: Stop, Show Output
-            
-            // The actual QuickPick logic testing would require mocking vscode.window.showQuickPick
-            // and the provider's stateMap, but the key insight is that QuickPick actions
-            // should remain comprehensive while TreeItem buttons follow the simplified rules
-            assert.ok(true, 'QuickPick logic validation placeholder');
-        });
-    });
-
     // Note: Testing the actual QuickPick logic would require mocking the provider and vscode.window.showQuickPick
     // The key insight is that the QuickPick now uses the exact same state logic as the TreeItem contextValue
     // This ensures the QuickPick actions match the button availability perfectly

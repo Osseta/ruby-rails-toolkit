@@ -1,59 +1,19 @@
 import * as assert from 'assert';
 import * as sinon from 'sinon';
-import { FsHelperMock } from './helpers/fsHelperMock';
-
-// Mock vscode module
-const vscode = {
-    workspace: {
-        workspaceFolders: [{
-            uri: { fsPath: '/mock/workspace' }
-        }]
-    },
-    Uri: {
-        file: (path: string) => ({ fsPath: path })
-    },
-    TreeItem: class {
-        constructor(public label: string, public collapsibleState?: any) {}
-    },
-    TreeItemCollapsibleState: {
-        None: 0
-    },
-    ThemeIcon: class {
-        constructor(public id: string, public color?: any) {}
-    },
-    ThemeColor: class {
-        constructor(public id: string) {}
-    }
-};
-
-// Stub the vscode module before importing our modules
-const Module = require('module');
-const originalRequire = Module.prototype.require;
-Module.prototype.require = function(id: string) {
-    if (id === 'vscode') {
-        return vscode;
-    }
-    return originalRequire.apply(this, arguments);
-};
-
 import { ProcessTracker } from '../processTracker';
 import * as utils from '../utils';
+import { FsHelperMock } from './helpers/fsHelperMock';
 
 suite('Workspace Tracking', () => {
     let sandbox: sinon.SinonSandbox;
 
     setup(() => {
         sandbox = sinon.createSandbox();
+        FsHelperMock.reset();
         FsHelperMock.mock(sandbox);
-        
+
         // Mock workspaceHash to return a predictable value
         sandbox.stub(utils, 'workspaceHash').returns('mock-hash-1234');
-        
-        // Don't mock filesystem operations in setup - let individual tests handle this
-        // Mock vscode.workspace.workspaceFolders
-        sandbox.stub(vscode.workspace, 'workspaceFolders').value([{
-            uri: { fsPath: '/mock/workspace' }
-        }]);
     });
 
     teardown(() => {

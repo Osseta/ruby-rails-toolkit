@@ -12,6 +12,7 @@ import type { Command, ProcessState } from '../types';
 import * as utils from '../utils';
 import { ProcessHelper } from './helpers/processHelpers';
 import { FsHelperMock } from './helpers/fsHelperMock';
+import { ensureVscodeShims } from './helpers/vscodeShims';
 
 suite('AppRunner', () => {
     let sandbox: sinon.SinonSandbox;
@@ -49,29 +50,8 @@ suite('AppRunner', () => {
             toString: () => value
         } as any));
         
-        // Mock vscode.EventEmitter
-        if (!vscode.EventEmitter) {
-            (vscode as any).EventEmitter = class MockEventEmitter<T> {
-                private listeners: Array<(e: T) => void> = [];
-                
-                constructor() {}
-                
-                get event() {
-                    return (listener: (e: T) => void) => {
-                        this.listeners.push(listener);
-                        return { dispose: () => {} };
-                    };
-                }
-                
-                fire(data: T): void {
-                    this.listeners.forEach(listener => listener(data));
-                }
-                
-                dispose(): void {
-                    this.listeners = [];
-                }
-            };
-        }
+        // Install shared VS Code API shims (EventEmitter, TreeItem, etc.)
+        ensureVscodeShims();
     });
 
     teardown(() => {

@@ -20,7 +20,14 @@ suite('CommandStateManager Tests', () => {
         
         // Mock workspaceHash to return a predictable value
         sandbox.stub(utils, 'workspaceHash').returns('mock-hash-1234');
-        
+
+        // Stub workspace folders so any leaked feature-state singleton that reaches into
+        // loadAppConfig() during polling does not throw 'No workspace folder found.'
+        // (keeps this suite independent of run order relative to extension.test).
+        sandbox.stub(vscode.workspace, 'workspaceFolders').value([{
+            uri: { fsPath: '/mock/workspace' }
+        }]);
+
         // Mock commands for testing
         mockCommands = [
             {
