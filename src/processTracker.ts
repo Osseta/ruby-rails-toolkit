@@ -8,6 +8,15 @@ import { getLogger } from './logger';
 import { FsHelper } from './fsHelper';
 
 /**
+ * Shape of the per-process JSON state file managed by ProcessTracker.
+ */
+type PersistedState = {
+    terminationReason?: ProcessTerminationReason,
+    workspaceHash?: string,
+    additionalForbiddenVars?: string[]
+};
+
+/**
  * Manages process tracking using PID files in a user-specific directory.
  * Used for both Ruby (with or without rdbg) and shell commands.
  * Also tracks process termination reasons and workspace hash to determine proper icon display.
@@ -27,38 +36,47 @@ export class ProcessTracker {
         this.extensionContext = context;
     }
 
-    static getPidDir(): string {
+    /**
+     * Resolves a storage subdirectory under the extension's global storage,
+     * falling back to os.tmpdir() if the extension context is not available.
+     */
+    private static storageDir(sub: string): string {
         if (this.extensionContext?.globalStorageUri) {
-            return path.join(this.extensionContext.globalStorageUri.fsPath, this.PID_DIR);
+            return path.join(this.extensionContext.globalStorageUri.fsPath, sub);
         }
         // Fallback to os.tmpdir if context is not available
-        return path.join(os.tmpdir(), this.PID_DIR);
+        return path.join(os.tmpdir(), sub);
+    }
+
+    /**
+     * Ensures the given directory exists, creating it (recursively) if needed.
+     */
+    private static ensureDir(dir: string): void {
+        if (!FsHelper.existsSync(dir)) {
+            FsHelper.mkdirSync(dir, { recursive: true });
+        }
+    }
+
+    static getPidDir(): string {
+        return this.storageDir(this.PID_DIR);
     }
 
     static getStateDir(): string {
-        if (this.extensionContext?.globalStorageUri) {
-            return path.join(this.extensionContext.globalStorageUri.fsPath, this.STATE_DIR);
-        }
-        // Fallback to os.tmpdir if context is not available
-        return path.join(os.tmpdir(), this.STATE_DIR);
+        return this.storageDir(this.STATE_DIR);
     }
 
     /**
      * Ensures the PID directory exists.
      */
     static ensurePidDir(): void {
-        if (!FsHelper.existsSync(this.getPidDir())) {
-            FsHelper.mkdirSync(this.getPidDir(), { recursive: true });
-        }
+        this.ensureDir(this.getPidDir());
     }
 
     /**
      * Ensures the state directory exists.
      */
     static ensureStateDir(): void {
-        if (!FsHelper.existsSync(this.getStateDir())) {
-            FsHelper.mkdirSync(this.getStateDir(), { recursive: true });
-        }
+        this.ensureDir(this.getStateDir());
     }
 
     /**
@@ -79,18 +97,7 @@ export class ProcessTracker {
      * Sets the termination reason for a process.
      */
     static setTerminationReason(code: string, reason: ProcessTerminationReason): void {
-        this.ensureStateDir();
-        const stateFile = this.getStateFilePath(code);
-        
-        // Read existing state to preserve workspace hash and additional forbidden vars
-        const existingState = this.readState(code);
-        const state = {
-            terminationReason: reason,
-            workspaceHash: existingState.workspaceHash,
-            additionalForbiddenVars: existingState.additionalForbiddenVars
-        };
-        
-        FsHelper.writeFileSync(stateFile, JSON.stringify(state), 'utf8');
+        this.updateState(code, { terminationReason: reason });
     }
 
     /**
@@ -115,18 +122,11 @@ export class ProcessTracker {
      * Sets the workspace hash for a process.
      */
     static setWorkspaceHash(code: string, hash: string): void {
-        this.ensureStateDir();
-        const stateFile = this.getStateFilePath(code);
-        
-        // Read existing state to preserve termination reason and additional forbidden vars
         const existingState = this.readState(code);
-        const state = {
+        this.updateState(code, {
             terminationReason: existingState.terminationReason || 'none',
-            workspaceHash: hash,
-            additionalForbiddenVars: existingState.additionalForbiddenVars
-        };
-        
-        FsHelper.writeFileSync(stateFile, JSON.stringify(state), 'utf8');
+            workspaceHash: hash
+        });
     }
 
     /**
@@ -141,44 +141,21 @@ export class ProcessTracker {
      * Clears the workspace hash for a process.
      */
     static clearWorkspaceHash(code: string): void {
-        this.ensureStateDir();
-        const stateFile = this.getStateFilePath(code);
-        
-        if (FsHelper.existsSync(stateFile)) {
-            // Read existing state to preserve termination reason and additional forbidden vars
-            const existingState = this.readState(code);
-            
-            if (existingState.terminationReason || existingState.additionalForbiddenVars) {
-                // Preserve termination reason and additional forbidden vars, only remove workspace hash
-                const state = {
-                    terminationReason: existingState.terminationReason,
-                    additionalForbiddenVars: existingState.additionalForbiddenVars
-                    // workspaceHash is intentionally omitted
-                };
-                FsHelper.writeFileSync(stateFile, JSON.stringify(state), 'utf8');
-            } else {
-                // Nothing to preserve, delete the file
-                FsHelper.unlinkSync(stateFile);
-            }
-        }
+        // workspaceHash: undefined removes the key from the merged/written state (JSON.stringify
+        // drops undefined-valued keys); deleteIfEmpty deletes the file entirely when neither
+        // terminationReason nor additionalForbiddenVars remain, matching prior behavior.
+        this.updateState(code, { workspaceHash: undefined }, { deleteIfEmpty: true });
     }
 
     /**
      * Sets the additional forbidden vars for a process.
      */
     static setAdditionalForbiddenVars(code: string, vars: string[]): void {
-        this.ensureStateDir();
-        const stateFile = this.getStateFilePath(code);
-        
-        // Read existing state to preserve other properties
         const existingState = this.readState(code);
-        const state = {
+        this.updateState(code, {
             terminationReason: existingState.terminationReason || 'none',
-            workspaceHash: existingState.workspaceHash,
             additionalForbiddenVars: vars
-        };
-        
-        FsHelper.writeFileSync(stateFile, JSON.stringify(state), 'utf8');
+        });
     }
 
     /**
@@ -192,25 +169,17 @@ export class ProcessTracker {
     /**
      * Reads the state file for a process.
      */
-    private static readState(code: string): { 
-        terminationReason?: ProcessTerminationReason, 
-        workspaceHash?: string,
-        additionalForbiddenVars?: string[]
-    } {
+    private static readState(code: string): PersistedState {
         const stateFile = this.getStateFilePath(code);
         if (!FsHelper.existsSync(stateFile)) {
             return {};
         }
-        
+
         try {
             const content = FsHelper.readFileSync(stateFile, 'utf8').trim();
             // Handle both old format (string) and new format (JSON)
             if (content.startsWith('{')) {
-                return JSON.parse(content) as {
-                    terminationReason?: ProcessTerminationReason,
-                    workspaceHash?: string,
-                    additionalForbiddenVars?: string[]
-                };
+                return JSON.parse(content) as PersistedState;
             } else {
                 // Old format - just termination reason as string
                 return { terminationReason: content as ProcessTerminationReason };
@@ -218,6 +187,34 @@ export class ProcessTracker {
         } catch {
             return {};
         }
+    }
+
+    /**
+     * Reads the current state, merges in `patch` (a key set to `undefined` removes it from
+     * the merged/written result since JSON.stringify drops undefined-valued keys), and writes
+     * the result back.
+     *
+     * When `opts.deleteIfEmpty` is set: if the state file does not currently exist this is a
+     * no-op (nothing is created); if after merging neither `terminationReason` nor
+     * `additionalForbiddenVars` is truthy, the file is deleted instead of written.
+     */
+    private static updateState(code: string, patch: PersistedState, opts?: { deleteIfEmpty?: boolean }): void {
+        this.ensureStateDir();
+        const stateFile = this.getStateFilePath(code);
+
+        if (opts?.deleteIfEmpty && !FsHelper.existsSync(stateFile)) {
+            return;
+        }
+
+        const existingState = this.readState(code);
+        const state: PersistedState = { ...existingState, ...patch };
+
+        if (opts?.deleteIfEmpty && !state.terminationReason && !state.additionalForbiddenVars) {
+            FsHelper.unlinkSync(stateFile);
+            return;
+        }
+
+        FsHelper.writeFileSync(stateFile, JSON.stringify(state), 'utf8');
     }
 
     /**
