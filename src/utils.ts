@@ -35,10 +35,16 @@ export async function getOrCreateTerminal(name: string): Promise<vscode.Terminal
 
 /**
  * Lists all rdbg socket files using the rdbg utility.
+ *
+ * The optional `envPrefix` must match the prefix used to create the sockets
+ * (see `getRdbgSocketDirEnvPrefix()` in rdbgSockets.ts). When the custom socket
+ * directory setting is enabled, sockets are created under `RUBY_DEBUG_SOCK_DIR`,
+ * so discovery must scan that same directory by prepending the same prefix.
+ * @param envPrefix Environment variable prefix to prepend to the command (e.g. `RUBY_DEBUG_SOCK_DIR=<dir> `)
  * @returns An object with a stdout property containing the list of sockets.
  */
-export async function listRdbgSocks(): Promise<{ stdout: string }> {
-    return await execAsync('rdbg --util=list-socks');
+export async function listRdbgSocks(envPrefix: string = ''): Promise<{ stdout: string }> {
+    return await execAsync(`${envPrefix}rdbg --util=list-socks`);
 }
 
 /**

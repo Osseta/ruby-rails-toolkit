@@ -87,7 +87,7 @@ export async function waitForRdbgSocket(sessionName: string, maxRetries: number 
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
         try {
-            const socksResult = await listRdbgSocks();
+            const socksResult = await listRdbgSocks(getRdbgSocketDirEnvPrefix());
             lastSocksResult = socksResult;
             const lines = socksResult.stdout.split('\n').filter(Boolean);
             socketFile = lines.find((line: string) => line.includes(`-${sessionName}`));

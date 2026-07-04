@@ -40,6 +40,12 @@ suite('rdbgSockets', () => {
       // this suite does not depend on what that suite configured.
       (vscode.workspace.getConfiguration as sinon.SinonStub).resetBehavior();
     }
+    // Provide a default config mock so helpers like getRdbgSocketDirEnvPrefix()
+    // (now reached via waitForRdbgSocket) resolve to setting defaults. Individual
+    // tests can override this with their own configMock via .returns(...).
+    (vscode.workspace.getConfiguration as sinon.SinonStub).returns({
+      get: (_key: string, defaultValue?: any) => defaultValue
+    });
   });
 
   teardown(() => {
@@ -145,6 +151,59 @@ suite('rdbgSockets', () => {
       () => rdbgSockets.waitForRdbgSocket('SESSION', 3, 1),
       /No rdbg socket found for SESSION session/
     );
+  });
+
+  test('waitForRdbgSocket scans the configured socket dir by passing RUBY_DEBUG_SOCK_DIR prefix when the setting is enabled', async () => {
+    // With the custom socket directory setting enabled, socket discovery must scan the
+    // same directory sockets are created in. Assert the env prefix reaches listRdbgSocks.
+    const configMock = {
+      get: sandbox.stub().callsFake((key: string, defaultValue?: any) => {
+        if (key === 'useCustomRdbgSocketDirectory') {
+          return true;
+        }
+        return defaultValue;
+      })
+    };
+    (vscode.workspace.getConfiguration as sinon.SinonStub).returns(configMock);
+
+    const listRdbgSocksStub = require('../utils').listRdbgSocks as sinon.SinonStub;
+    listRdbgSocksStub.resolves({ stdout: '/tmp/rdbg-1234-SESSION\n' });
+    const extractPidStub = require('../utils').extractPidFromRdbgSocketPath as sinon.SinonStub;
+    extractPidStub.returns(1234);
+    const processKillStub = sinon.stub(process, 'kill');
+    try {
+      await rdbgSockets.waitForRdbgSocket('SESSION', 3, 1);
+      assert.strictEqual(listRdbgSocksStub.calledOnce, true);
+      const passedPrefix = listRdbgSocksStub.firstCall.args[0] as string;
+      assert.strictEqual(passedPrefix, `RUBY_DEBUG_SOCK_DIR=${expectedSockDir} `);
+      assert.ok(passedPrefix.includes('RUBY_DEBUG_SOCK_DIR='));
+    } finally {
+      processKillStub.restore();
+    }
+  });
+
+  test('waitForRdbgSocket passes an empty prefix to listRdbgSocks when the setting is disabled', async () => {
+    const configMock = {
+      get: sandbox.stub().callsFake((key: string, defaultValue?: any) => {
+        if (key === 'useCustomRdbgSocketDirectory') {
+          return false;
+        }
+        return defaultValue;
+      })
+    };
+    (vscode.workspace.getConfiguration as sinon.SinonStub).returns(configMock);
+
+    const listRdbgSocksStub = require('../utils').listRdbgSocks as sinon.SinonStub;
+    listRdbgSocksStub.resolves({ stdout: '/tmp/rdbg-1234-SESSION\n' });
+    const extractPidStub = require('../utils').extractPidFromRdbgSocketPath as sinon.SinonStub;
+    extractPidStub.returns(1234);
+    const processKillStub = sinon.stub(process, 'kill');
+    try {
+      await rdbgSockets.waitForRdbgSocket('SESSION', 3, 1);
+      assert.strictEqual(listRdbgSocksStub.firstCall.args[0], '');
+    } finally {
+      processKillStub.restore();
+    }
   });
 
   suite('getRdbgSocketDirEnvPrefix', () => {

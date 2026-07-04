@@ -22,7 +22,9 @@ where `<os-tmpdir>` is the operating system's temp directory (`os.tmpdir()`) and
 The username suffix is important for portability:
 - On macOS, `os.tmpdir()` already resolves to a per-user location, so collisions are unlikely.
 - On Linux, `/tmp` is shared across all accounts; without the username suffix the first user to create the directory would own it and other users would hit `EACCES`. The suffix gives each user their own directory.
-- Using `os.tmpdir()` (rather than a hardcoded `/tmp`) also keeps the path valid on Windows, where `/tmp` does not exist.
+- `os.tmpdir()` is used (rather than a hardcoded `/tmp`) so the computed path is valid across platforms.
+
+> **Platform requirement:** The custom-socket-directory mechanism prepends the environment variable using POSIX shell syntax (`RUBY_DEBUG_SOCK_DIR=<dir> rdbg ...`). This syntax only works in a POSIX shell, so this feature is supported on macOS and Linux (and on Windows via WSL). It does not work in Windows `cmd.exe` or PowerShell, where inline `NAME=value command` prefixes are not valid; leave the setting disabled when running the extension against a native Windows shell.
 
 ## How it Works
 

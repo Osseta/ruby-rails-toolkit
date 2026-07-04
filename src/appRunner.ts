@@ -181,6 +181,9 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
     context.subscriptions.push({
         dispose: () => {
             provider.getStateManager()?.dispose();
+            // Clear the module global so a subsequent registerAppRunnerTreeView in the
+            // same host creates a fresh manager rather than reviving a disposed one.
+            globalCommandStateManager = undefined;
         }
     });
 

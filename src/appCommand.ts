@@ -18,6 +18,20 @@ let onLockAcquiredCallback: (() => void | Promise<void>) | undefined;
 // Global reference to the FeatureStateManager for environment variable filtering
 let globalFeatureStateManager: import('./featureStateManager').FeatureStateManager | undefined;
 
+// Tracks the last malformed-config parse error we surfaced to the user. loadAppConfig()
+// runs on a 2s poll while commands are active (via CommandStateManager.pollSessionStates),
+// so notifying on every failure would spam the user. We notify only when the error message
+// changes, and reset on a successful parse so a recurrence notifies again.
+let lastNotifiedParseError: string | undefined;
+
+/**
+ * Resets the malformed-config notification rate-limiting state.
+ * Exposed for tests so each test starts from a known state.
+ */
+export function resetParseErrorNotificationState(): void {
+    lastNotifiedParseError = undefined;
+}
+
 /**
  * Sets the global FeatureStateManager instance.
  * This should be called during extension activation.
@@ -80,10 +94,18 @@ export function loadAppConfig(): AppConfig {
     try {
         parsed = JSON5.parse(content);
     } catch (error) {
+        // Always log (logs are cheap), but only notify when the error message changes
+        // to avoid a notification storm from the 2s config poll.
+        const message = `Failed to parse ${VSCODE_DIR}/${APP_COMMANDS_FILENAME}: ${error instanceof Error ? error.message : String(error)}`;
         getLogger().error(`Failed to parse ${VSCODE_DIR}/${APP_COMMANDS_FILENAME}`, error);
-        vscode.window.showErrorMessage(`Failed to parse ${VSCODE_DIR}/${APP_COMMANDS_FILENAME}: ${error instanceof Error ? error.message : String(error)}`);
+        if (message !== lastNotifiedParseError) {
+            lastNotifiedParseError = message;
+            vscode.window.showErrorMessage(message);
+        }
         return getDefaultAppConfig();
     }
+    // Successful parse: clear the notification guard so a future failure notifies again.
+    lastNotifiedParseError = undefined;
     return normalizeAppConfig(parsed);
 }
 
@@ -425,8 +447,10 @@ export async function debugCommand(command: Command) {
             throw new Error(`No running process found for command: ${command.code}`);
         }
 
-        // Attempt to find the rdbg socket for this PID using listRdbgSocks
-        const socksResult = await listRdbgSocks();
+        // Attempt to find the rdbg socket for this PID using listRdbgSocks.
+        // Pass the same env prefix used to create sockets so discovery scans the
+        // configured socket directory (RUBY_DEBUG_SOCK_DIR) when that setting is on.
+        const socksResult = await listRdbgSocks(getRdbgSocketDirEnvPrefix());
         const lines = socksResult.stdout.split('\n').filter(Boolean);
         const socketFile = lines.find((line: string) => line.includes(`rdbg-${pid}-`));
         if (!socketFile) {

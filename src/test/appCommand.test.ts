@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import * as JSON5 from 'json5';
-import { loadAppConfig, getDefaultAppConfig, appCommandsFileExists, saveAppConfig, normalizeAppConfig } from '../appCommand';
+import { loadAppConfig, getDefaultAppConfig, appCommandsFileExists, saveAppConfig, normalizeAppConfig, resetParseErrorNotificationState } from '../appCommand';
 import { AppConfig } from '../types';
 
 suite('AppCommand Tests', () => {
@@ -162,6 +162,9 @@ suite('AppCommand Tests', () => {
                 (vscode.window as any).showErrorMessage = () => Promise.resolve(undefined);
             }
             showErrorMessageStub = sandbox.stub(vscode.window, 'showErrorMessage').resolves(undefined);
+            // Reset the module-level notification rate-limiting guard so each test starts
+            // from a known state regardless of order / cross-file module state pollution.
+            resetParseErrorNotificationState();
         });
 
         test('README example feature missing blacklist loads without throwing and normalizes blacklist to []', () => {
@@ -215,6 +218,36 @@ suite('AppCommand Tests', () => {
             assert.deepStrictEqual(config, defaultConfig);
             assert.strictEqual(showErrorMessageStub.calledOnce, true);
             assert.match(showErrorMessageStub.firstCall.args[0], /Failed to parse .vscode\/app_commands\.jsonc/);
+        });
+
+        test('repeated identical parse failures notify only once; a successful load then a failure notifies again', () => {
+            const existsSyncStub = sandbox.stub(fs, 'existsSync').returns(true);
+            const readFileSyncStub = sandbox.stub(fs, 'readFileSync');
+
+            // Two consecutive loads with the SAME malformed content -> one notification.
+            const malformed = '{ this is not valid json5 ][';
+            readFileSyncStub.returns(malformed);
+            loadAppConfig();
+            loadAppConfig();
+            assert.strictEqual(showErrorMessageStub.callCount, 1, 'identical parse errors should notify once');
+
+            // A successful load resets the guard.
+            const validConfig = {
+                commands: [
+                    { code: 'OK', description: 'Ok Command', command: 'echo ok', commandType: 'shell' }
+                ]
+            };
+            readFileSyncStub.returns(JSON.stringify(validConfig));
+            loadAppConfig();
+            assert.strictEqual(showErrorMessageStub.callCount, 1, 'successful load must not notify');
+
+            // A subsequent failure notifies again after the reset.
+            readFileSyncStub.returns(malformed);
+            loadAppConfig();
+            assert.strictEqual(showErrorMessageStub.callCount, 2, 'failure after a successful load should notify again');
+
+            existsSyncStub.restore();
+            readFileSyncStub.restore();
         });
 
         test('feature missing environment entirely gets empty whitelist/blacklist', () => {
