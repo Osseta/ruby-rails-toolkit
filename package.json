@@ -180,10 +180,6 @@
         "title": "Debug RSpec"
       },
       {
-        "command": "rspec-runner.runRubySpecWithShellIntegration",
-        "title": "Run RSpec with Output Capture"
-      },
-      {
         "command": "features.refresh",
         "title": "Refresh Features",
         "icon": "$(refresh)"
@@ -244,28 +240,8 @@
           "when": "view == appRunnerTreeView",
           "group": "inline@9"
         }
-      ],
-      "appRunner.menu": [
-        {
-          "command": "appRunner.refresh",
-          "group": "1@1"
-        },
-        {
-          "command": "appRunner.openSettings",
-          "group": "2@1"
-        }
       ]
     },
-    "submenus": [
-      {
-        "id": "appRunner.menu",
-        "label": "App Runner Menu"
-      },
-      {
-        "id": "appRunner.advancedActions",
-        "label": "Advanced Actions"
-      }
-    ],
     "colors": [
       {
         "id": "appRunner.crashedCommand.foreground",

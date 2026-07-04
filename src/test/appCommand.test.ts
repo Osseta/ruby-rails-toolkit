@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import * as JSON5 from 'json5';
-import { loadAppConfig, getDefaultAppConfig, appCommandsFileExists, saveAppConfig } from '../appCommand';
+import { loadAppConfig, getDefaultAppConfig, appCommandsFileExists, saveAppConfig, normalizeAppConfig } from '../appCommand';
 import { AppConfig } from '../types';
 
 suite('AppCommand Tests', () => {
@@ -151,6 +151,235 @@ suite('AppCommand Tests', () => {
             const config = loadAppConfig();
 
             assert.deepStrictEqual(config, testConfig);
+        });
+    });
+
+    suite('loadAppConfig - config validation/normalization', () => {
+        let showErrorMessageStub: sinon.SinonStub;
+
+        setup(() => {
+            if (!vscode.window.showErrorMessage) {
+                (vscode.window as any).showErrorMessage = () => Promise.resolve(undefined);
+            }
+            showErrorMessageStub = sandbox.stub(vscode.window, 'showErrorMessage').resolves(undefined);
+        });
+
+        test('README example feature missing blacklist loads without throwing and normalizes blacklist to []', () => {
+            // This is the features example as documented in the README, which omits
+            // `blacklist` from the environment object. Loading it must not throw, and
+            // the normalized config must contain an empty blacklist array so that
+            // downstream consumers (featureStateManager, FeatureTreeItem) don't crash.
+            const jsoncContent = `{
+  "commands": [
+    {
+      "code": "RAILS",
+      "description": "Web Server",
+      "command": "bundle exec rails s",
+      "commandType": "ruby"
+    }
+  ],
+  "features": [
+    {
+      "code": "DEBUG",
+      "name": "Debug Mode",
+      "description": "Enables debugging and verbose logging",
+      "environment": {
+        "whitelist": ["DEBUG=true", "VERBOSE=1", "LOG_LEVEL=debug"],
+      }
+    }
+  ]
+}`;
+
+            sandbox.stub(fs, 'existsSync').returns(true);
+            sandbox.stub(fs, 'readFileSync').returns(jsoncContent);
+
+            let config: AppConfig | undefined;
+            assert.doesNotThrow(() => {
+                config = loadAppConfig();
+            });
+
+            assert.ok(config);
+            assert.ok(config!.features);
+            assert.strictEqual(config!.features!.length, 1);
+            assert.deepStrictEqual(config!.features![0].environment.blacklist, []);
+            assert.deepStrictEqual(config!.features![0].environment.whitelist, ['DEBUG=true', 'VERBOSE=1', 'LOG_LEVEL=debug']);
+        });
+
+        test('malformed JSON returns default config and shows an error message', () => {
+            sandbox.stub(fs, 'existsSync').returns(true);
+            sandbox.stub(fs, 'readFileSync').returns('{ this is not valid json5 ][');
+
+            const config = loadAppConfig();
+            const defaultConfig = getDefaultAppConfig();
+
+            assert.deepStrictEqual(config, defaultConfig);
+            assert.strictEqual(showErrorMessageStub.calledOnce, true);
+            assert.match(showErrorMessageStub.firstCall.args[0], /Failed to parse .vscode\/app_commands\.jsonc/);
+        });
+
+        test('feature missing environment entirely gets empty whitelist/blacklist', () => {
+            const testConfig = {
+                commands: [
+                    {
+                        code: 'TEST',
+                        description: 'Test Command',
+                        command: 'echo test',
+                        commandType: 'shell'
+                    }
+                ],
+                features: [
+                    {
+                        code: 'NOENV',
+                        name: 'No Environment'
+                    }
+                ]
+            };
+
+            sandbox.stub(fs, 'existsSync').returns(true);
+            sandbox.stub(fs, 'readFileSync').returns(JSON.stringify(testConfig));
+
+            const config = loadAppConfig();
+
+            assert.ok(config.features);
+            assert.strictEqual(config.features!.length, 1);
+            assert.deepStrictEqual(config.features![0].environment, { whitelist: [], blacklist: [] });
+            assert.strictEqual(config.features![0].description, '');
+        });
+
+        test('command with missing fields is filtered out', () => {
+            const testConfig = {
+                commands: [
+                    {
+                        code: 'GOOD',
+                        description: 'Good Command',
+                        command: 'echo good',
+                        commandType: 'shell'
+                    },
+                    {
+                        code: 'BAD',
+                        description: '',
+                        command: 'echo bad'
+                    },
+                    {
+                        description: 'Missing code',
+                        command: 'echo missing-code'
+                    }
+                ]
+            };
+
+            sandbox.stub(fs, 'existsSync').returns(true);
+            sandbox.stub(fs, 'readFileSync').returns(JSON.stringify(testConfig));
+
+            const config = loadAppConfig();
+
+            assert.strictEqual(config.commands.length, 1);
+            assert.strictEqual(config.commands[0].code, 'GOOD');
+        });
+    });
+
+    suite('normalizeAppConfig', () => {
+        test('is an identity transform on a fully-valid AppConfig', () => {
+            const testConfig: AppConfig = {
+                commands: [
+                    {
+                        code: 'TEST',
+                        description: 'Test Command',
+                        command: 'echo test',
+                        commandType: 'shell'
+                    }
+                ],
+                features: [
+                    {
+                        code: 'DEBUG',
+                        name: 'Debug Mode',
+                        description: 'Enables debugging flags',
+                        environment: {
+                            whitelist: ['DEBUG'],
+                            blacklist: ['SILENT']
+                        }
+                    }
+                ]
+            };
+
+            assert.deepStrictEqual(normalizeAppConfig(testConfig), testConfig);
+        });
+
+        test('returns default config for non-object input', () => {
+            assert.deepStrictEqual(normalizeAppConfig(null), getDefaultAppConfig());
+            assert.deepStrictEqual(normalizeAppConfig('not an object'), getDefaultAppConfig());
+        });
+
+        test('returns default config when commands is missing or not an array', () => {
+            assert.deepStrictEqual(normalizeAppConfig({}), getDefaultAppConfig());
+            assert.deepStrictEqual(normalizeAppConfig({ commands: 'nope' }), getDefaultAppConfig());
+        });
+
+        test('defaults invalid commandType to shell', () => {
+            const raw = {
+                commands: [
+                    {
+                        code: 'TEST',
+                        description: 'Test Command',
+                        command: 'echo test',
+                        commandType: 'not-a-real-type'
+                    }
+                ]
+            };
+
+            const normalized = normalizeAppConfig(raw);
+
+            assert.strictEqual(normalized.commands[0].commandType, 'shell');
+        });
+
+        test('filters non-string entries out of whitelist/blacklist', () => {
+            const raw = {
+                commands: [
+                    {
+                        code: 'TEST',
+                        description: 'Test Command',
+                        command: 'echo test',
+                        commandType: 'shell'
+                    }
+                ],
+                features: [
+                    {
+                        code: 'MIXED',
+                        name: 'Mixed',
+                        environment: {
+                            whitelist: ['GOOD', 42, null, 'ALSO_GOOD'],
+                            blacklist: 'not-an-array'
+                        }
+                    }
+                ]
+            };
+
+            const normalized = normalizeAppConfig(raw);
+
+            assert.deepStrictEqual(normalized.features![0].environment.whitelist, ['GOOD', 'ALSO_GOOD']);
+            assert.deepStrictEqual(normalized.features![0].environment.blacklist, []);
+        });
+
+        test('filters out features missing code or name', () => {
+            const raw = {
+                commands: [
+                    {
+                        code: 'TEST',
+                        description: 'Test Command',
+                        command: 'echo test',
+                        commandType: 'shell'
+                    }
+                ],
+                features: [
+                    { code: 'HAS_BOTH', name: 'Has Both' },
+                    { code: 'ONLY_CODE' },
+                    { name: 'Only Name' }
+                ]
+            };
+
+            const normalized = normalizeAppConfig(raw);
+
+            assert.strictEqual(normalized.features!.length, 1);
+            assert.strictEqual(normalized.features![0].code, 'HAS_BOTH');
         });
     });
 

@@ -1,6 +1,6 @@
 import * as path from 'path';
 import * as JSON5 from 'json5';
-import { Command, AppConfig } from './types';
+import { Command, Commands, Feature, Features, AppConfig } from './types';
 import { ProcessTracker } from './processTracker';
 import { FileLockManager } from './fileLockManager';
 import * as vscode from 'vscode';
@@ -76,7 +76,119 @@ export function loadAppConfig(): AppConfig {
         return getDefaultAppConfig();
     }
     const content = FsHelper.readFileSync(filePath, 'utf8');
-    return JSON5.parse(content);
+    let parsed: unknown;
+    try {
+        parsed = JSON5.parse(content);
+    } catch (error) {
+        getLogger().error(`Failed to parse ${VSCODE_DIR}/${APP_COMMANDS_FILENAME}`, error);
+        vscode.window.showErrorMessage(`Failed to parse ${VSCODE_DIR}/${APP_COMMANDS_FILENAME}: ${error instanceof Error ? error.message : String(error)}`);
+        return getDefaultAppConfig();
+    }
+    return normalizeAppConfig(parsed);
+}
+
+/**
+ * Checks whether a value is a non-empty string.
+ */
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Normalizes a single command entry, returning undefined if required fields are missing.
+ */
+function normalizeCommand(raw: unknown): Command | undefined {
+    if (typeof raw !== 'object' || raw === null) {
+        return undefined;
+    }
+
+    const candidate = raw as Record<string, unknown>;
+    if (!isNonEmptyString(candidate.code) || !isNonEmptyString(candidate.description) || !isNonEmptyString(candidate.command)) {
+        return undefined;
+    }
+
+    const commandType = candidate.commandType === 'ruby' || candidate.commandType === 'shell' ? candidate.commandType : 'shell';
+
+    return {
+        code: candidate.code,
+        description: candidate.description,
+        command: candidate.command,
+        commandType
+    };
+}
+
+/**
+ * Filters an array down to its string entries only.
+ */
+function toStringArray(raw: unknown): string[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    return raw.filter((entry): entry is string => typeof entry === 'string');
+}
+
+/**
+ * Normalizes a single feature entry, returning undefined if required fields are missing.
+ */
+function normalizeFeature(raw: unknown): Feature | undefined {
+    if (typeof raw !== 'object' || raw === null) {
+        return undefined;
+    }
+
+    const candidate = raw as Record<string, unknown>;
+    if (!isNonEmptyString(candidate.code) || !isNonEmptyString(candidate.name)) {
+        return undefined;
+    }
+
+    const rawEnvironment = typeof candidate.environment === 'object' && candidate.environment !== null
+        ? candidate.environment as Record<string, unknown>
+        : {};
+
+    return {
+        code: candidate.code,
+        name: candidate.name,
+        description: typeof candidate.description === 'string' ? candidate.description : '',
+        environment: {
+            whitelist: toStringArray(rawEnvironment.whitelist),
+            blacklist: toStringArray(rawEnvironment.blacklist)
+        }
+    };
+}
+
+/**
+ * Normalizes a raw, untrusted value into a well-formed AppConfig.
+ * Falls back to the default config when `commands` is missing or malformed.
+ * Individual commands/features that are missing required fields are filtered out,
+ * and missing optional fields (e.g. `environment`, `blacklist`) are defaulted so that
+ * downstream consumers never see undefined arrays. This is an identity transform on
+ * an already fully-valid AppConfig.
+ * @param raw The parsed (but unvalidated) config content
+ */
+export function normalizeAppConfig(raw: unknown): AppConfig {
+    if (typeof raw !== 'object' || raw === null) {
+        return getDefaultAppConfig();
+    }
+
+    const candidate = raw as Record<string, unknown>;
+    if (!Array.isArray(candidate.commands)) {
+        return getDefaultAppConfig();
+    }
+
+    const commands: Commands = candidate.commands
+        .map(normalizeCommand)
+        .filter((command): command is Command => command !== undefined);
+
+    const result: AppConfig = { commands };
+
+    if ('features' in candidate) {
+        const rawFeatures = Array.isArray(candidate.features) ? candidate.features : [];
+        const features: Features = rawFeatures
+            .map(normalizeFeature)
+            .filter((feature): feature is Feature => feature !== undefined);
+        result.features = features;
+    }
+
+    return result;
 }
 
 /**

@@ -77,6 +77,7 @@ Create `.vscode/app_commands.jsonc` for custom commands:
       "description": "Enables debugging and verbose logging",
       "environment": {
         "whitelist": ["DEBUG=true", "VERBOSE=1", "LOG_LEVEL=debug"],
+        "blacklist": ["SILENT", "QUIET"]
       }
     },
     {
@@ -85,6 +86,7 @@ Create `.vscode/app_commands.jsonc` for custom commands:
       "description": "Enables performance profiling and benchmarks",
       "environment": {
         "whitelist": ["PROFILE=true", "BENCHMARK=1"],
+        "blacklist": ["NO_PROFILING"]
       }
     }
   ]
@@ -98,6 +100,7 @@ The `features` array defines toggleable feature flags that control environment v
 - **`name`**: Display name shown in the Features panel
 - **`description`**: Tooltip description explaining the feature's purpose  
 - **`environment.whitelist`**: Environment variables set when feature is enabled
+- **`environment.blacklist`**: Environment variables set when feature is disabled
 
 When a feature is enabled via checkbox, its whitelist environment variables are applied to new processes. When disabled, blacklist variables are applied instead.
 
