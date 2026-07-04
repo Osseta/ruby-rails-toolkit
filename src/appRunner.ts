@@ -6,6 +6,7 @@ import type { Command, ProcessState } from './types';
 import { defaultProcessState } from './types';
 import { workspaceHash } from './utils';
 import { getLogger } from './logger';
+import { computeDescription, computeIcon, computeCapabilities, isDifferentWorkspace } from './commandItemState';
 
 // Global reference to the CommandStateManager for debug session checking
 let globalCommandStateManager: CommandStateManager | undefined;
@@ -34,91 +35,19 @@ export class AppCommandTreeItem extends vscode.TreeItem {
         this.cmd = cmd;
         this.code = cmd.code;
         this.running = safeState.exists;
-        
-        // Check if process is from different workspace
+
+        // Derive presentation and capabilities from the pure state functions so this
+        // logic can be unit-tested in isolation and reused without a TreeItem.
         const currentWorkspace = workspaceHash();
-        const isDifferentWorkspace = safeState.exists && safeState.workspaceHash && safeState.workspaceHash !== currentWorkspace;
-        
-        // Add red styling for crashed commands
-        if (isDifferentWorkspace) {
-            this.description = '(DIFFERENT WORKSPACE)';
-        } else if (safeState.exists && safeState.forbiddenVarsMismatch) {
-            this.description = '(FEATURE MISMATCH)';
-        } else if (safeState.debugActive) {
-            // Use a blue description to indicate active debugging
-            this.description = '(DEBUGGING)';
-        } else if (safeState.terminationReason === 'crashed') {
-            // Use a prominent red description to make the crash status clear
-            this.description = '(CRASHED)';
-        }
-        
-        // Set icon based on locked state first, then running state and termination reason
-        if (safeState.isLocked) {
-            if (safeState.exists) {
-                // use orange colour as waiting to stop or debug
-                this.iconPath = new vscode.ThemeIcon('loading~spin', new vscode.ThemeColor('appRunner.differentWorkspace.foreground'));
-            } else {
-                // use green as waiting to run
-                this.iconPath = new vscode.ThemeIcon('loading~spin', new vscode.ThemeColor('appRunner.runningCommand.foreground'));
-            }
-        } else if (safeState.exists) {
-            if (isDifferentWorkspace) {
-                // Orange icon for processes from different workspace
-                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.differentWorkspace.foreground'));
-            } else if (safeState.forbiddenVarsMismatch) {
-                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.forbiddenVarsMismatch.foreground'));
-            } else if (safeState.debugActive) {
-                // Blue icon for processes with active debugging
-                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.debuggingActive.foreground'));
-            } else {
-                // Green icon for processes from current workspace
-                this.iconPath = new vscode.ThemeIcon('circle-large-filled', new vscode.ThemeColor('appRunner.runningCommand.foreground'));
-            }
-        } else if (safeState.terminationReason === 'crashed') {
-            this.iconPath = new vscode.ThemeIcon('testing-error-icon', new vscode.ThemeColor('errorForeground'));
-        } else {
-            this.iconPath = new vscode.ThemeIcon('circle-large-outline');
-        }
-        
-        // Set contextValue based on new button visibility rules
-        const capabilities: string[] = [];
-        
-        if (!safeState.exists) {
-            // Process is not running
-            if (safeState.terminationReason === 'crashed') {
-                // Crashed: show output channel view button
-                if (safeState.hasOutputChannel) {
-                    capabilities.push('canShowOutputCrashed');
-                }
-            } else {
-                // Not crashed: show run button
-                capabilities.push('canRun');
-            }
-        } else {
-            // Process is running: show output channel button
-            if (safeState.hasOutputChannel) {
-                capabilities.push('canShowOutputRunning');
-            }
-            
-            // Keep stop and debug capabilities for QuickPick menu (not for inline buttons)
-            capabilities.push('canStop');
-            
-            // Add debug capability for ruby commands when running but not already debugging
-            // Disable debug for processes from different workspaces
-            if (cmd.commandType === 'ruby' && !safeState.debugActive && !isDifferentWorkspace) {
-                capabilities.push('canDebug');
-            }
-        }
-        
-        // Add general output capability for QuickPick menu
-        if (safeState.hasOutputChannel) {
-            capabilities.push('canShowOutput');
-        }
-        
-        this.contextValue = capabilities.join(',');
+        const differentWorkspace = isDifferentWorkspace(safeState, currentWorkspace);
+
+        this.description = computeDescription(cmd, safeState, currentWorkspace);
+        this.iconPath = computeIcon(cmd, safeState, currentWorkspace);
+        this.contextValue = computeCapabilities(cmd, safeState, currentWorkspace).join(',');
+
         // Set tooltip
         let tooltipText = `${cmd.description}\n${cmd.command}`;
-        if (isDifferentWorkspace) {
+        if (differentWorkspace) {
             tooltipText += '\n⚠️ Running in different workspace';
         }
         this.tooltip = tooltipText;
@@ -292,33 +221,39 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
     
     // Register the menu command
     context.subscriptions.push(vscode.commands.registerCommand('appRunner.showMenu', async () => {
-        const quickPickItems: vscode.QuickPickItem[] = [
+        type MenuItem = vscode.QuickPickItem & { action: 'refresh' | 'openSettings' };
+        const quickPickItems: MenuItem[] = [
             {
+                action: 'refresh',
                 label: "$(refresh) Refresh Commands",
                 description: "Reload commands from app_commands.jsonc file",
                 detail: "Loads default commands if .vscode/app_commands.jsonc doesn't exist"
             },
             {
+                action: 'openSettings',
                 label: "$(settings-gear) Open Settings",
                 description: "Open app_commands.jsonc configuration file",
                 detail: "Creates file with defaults if it doesn't exist"
             }
         ];
-        
+
         const selected = await vscode.window.showQuickPick(quickPickItems, {
             placeHolder: "Choose an action",
             matchOnDescription: true,
             matchOnDetail: true
         });
-        
+
         if (!selected) {
             return;
         }
-        
-        if (selected.label.includes('Refresh')) {
-            await vscode.commands.executeCommand('appRunner.refresh');
-        } else if (selected.label.includes('Settings')) {
-            await vscode.commands.executeCommand('appRunner.openSettings');
+
+        switch (selected.action) {
+            case 'refresh':
+                await vscode.commands.executeCommand('appRunner.refresh');
+                break;
+            case 'openSettings':
+                await vscode.commands.executeCommand('appRunner.openSettings');
+                break;
         }
     }));
     context.subscriptions.push(vscode.commands.registerCommand('appRunner.runAll', async () => {
@@ -441,27 +376,33 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
         }
         
         const cmd = item.cmd;
-        const actions: vscode.QuickPickItem[] = [];
-        
+        type QuickAction = 'run' | 'runAndDebug' | 'debug' | 'stop' | 'showOutput';
+        const actions: Array<vscode.QuickPickItem & { action: QuickAction }> = [];
+
         // Get the exact same state used for button display from the provider
         const state = provider.state(cmd.code);
-        
+
         // Check if process is from different workspace
         const currentWorkspace = workspaceHash();
-        const isDifferentWorkspace = state.exists && state.workspaceHash && state.workspaceHash !== currentWorkspace;
-        
-        // Use the exact same logic as the TreeItem contextValue to determine available actions
+        const differentWorkspace = isDifferentWorkspace(state, currentWorkspace);
+
+        // Item availability mirrors the historical state conditions below rather than being
+        // derived from computeCapabilities(): a crashed (non-running) command still offers
+        // Run / Run & Debug here, but its capability set is canShowOutputCrashed (no canRun),
+        // so a capability-derived menu would drop those actions. See task-15-report.md.
         if (!state.exists) {
             // When not running: only Run and Show Output (if available)
             actions.push({
+                action: 'run',
                 label: "$(run) Run",
                 description: "Start the command",
                 detail: cmd.command
             });
-            
+
             // Add Run & Debug option for Ruby commands only
             if (cmd.commandType === 'ruby') {
                 actions.push({
+                    action: 'runAndDebug',
                     label: "$(debug-start) Run & Debug",
                     description: "Start the command and wait for debugger",
                     detail: cmd.command
@@ -470,66 +411,77 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
         } else if (state.exists && !state.debugActive) {
             // When running but not debugging: Stop, Debug (for Ruby), Show Output
             actions.push({
+                action: 'stop',
                 label: "$(debug-stop) Stop",
                 description: "Stop the running command",
                 detail: cmd.command
             });
-            
+
             // Only include Debug for Ruby commands, not shell commands
             // Disable debug for processes from different workspaces
-            if (cmd.commandType === 'ruby' && !isDifferentWorkspace) {
+            if (cmd.commandType === 'ruby' && !differentWorkspace) {
                 actions.push({
+                    action: 'debug',
                     label: "$(debug) Debug",
-                    description: "Attach debugger to running command", 
+                    description: "Attach debugger to running command",
                     detail: cmd.command
                 });
             }
         } else if (state.exists && state.debugActive) {
             // When running and debugging: only Stop and Show Output (no Debug button)
             actions.push({
+                action: 'stop',
                 label: "$(debug-stop) Stop",
                 description: "Stop the running command",
                 detail: cmd.command
             });
         }
-        
+
         // Show Output if available (regardless of running state)
         if (state.hasOutputChannel) {
             actions.push({
+                action: 'showOutput',
                 label: "$(terminal-view-icon) Show Output",
                 description: "Open the output channel",
                 detail: "View command output"
             });
         }
-        
+
         // Show the quick pick menu
         const selectedAction = await vscode.window.showQuickPick(actions, {
             placeHolder: `Choose action for ${cmd.description}`,
             matchOnDescription: true,
             matchOnDetail: true
         });
-        
+
         if (!selectedAction) {
             return;
         }
-        
-        // Execute the selected action
-        if (selectedAction.label.includes('Run & Debug')) {
-            await runAndDebugCommand(cmd);
-            await provider.refresh();
-        } else if (selectedAction.label.includes('Run')) {
-            await runCommand(cmd);
-            await provider.refresh();
-        } else if (selectedAction.label.includes('Debug')) {
-            await debugCommand(cmd);
-            await provider.refresh();
-        } else if (selectedAction.label.includes('Stop')) {
-            await stopCommand(cmd);
-            await provider.refresh();
-        } else if (selectedAction.label.includes('Show Output')) {
-            const outputChannel = ProcessTracker.getOutputChannel(cmd.code);
-            if (outputChannel) {
-                outputChannel.show(true);
+
+        // Execute the selected action via explicit dispatch (no order-dependent label matching)
+        switch (selectedAction.action) {
+            case 'run':
+                await runCommand(cmd);
+                await provider.refresh();
+                break;
+            case 'runAndDebug':
+                await runAndDebugCommand(cmd);
+                await provider.refresh();
+                break;
+            case 'debug':
+                await debugCommand(cmd);
+                await provider.refresh();
+                break;
+            case 'stop':
+                await stopCommand(cmd);
+                await provider.refresh();
+                break;
+            case 'showOutput': {
+                const outputChannel = ProcessTracker.getOutputChannel(cmd.code);
+                if (outputChannel) {
+                    outputChannel.show(true);
+                }
+                break;
             }
         }
     }));
