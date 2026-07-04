@@ -27,6 +27,12 @@ suite('rdbgSockets', () => {
     }
     if (!vscode.workspace.getConfiguration) {
       vscode.workspace.getConfiguration = sandbox.stub();
+    } else if (!(vscode.workspace.getConfiguration as any).isSinonProxy) {
+      sandbox.stub(vscode.workspace, 'getConfiguration');
+    } else {
+      // Already stubbed by a previous suite's pollution; reset behavior so
+      // this suite does not depend on what that suite configured.
+      (vscode.workspace.getConfiguration as sinon.SinonStub).resetBehavior();
     }
   });
 
@@ -110,7 +116,6 @@ suite('rdbgSockets', () => {
           return defaultValue;
         })
       };
-      (vscode.workspace.getConfiguration as sinon.SinonStub).resetBehavior();
       (vscode.workspace.getConfiguration as sinon.SinonStub).returns(configMock);
 
       const result = rdbgSockets.getRdbgSocketDirEnvPrefix();
@@ -127,7 +132,6 @@ suite('rdbgSockets', () => {
           return defaultValue;
         })
       };
-      (vscode.workspace.getConfiguration as sinon.SinonStub).resetBehavior();
       (vscode.workspace.getConfiguration as sinon.SinonStub).returns(configMock);
 
       const result = rdbgSockets.getRdbgSocketDirEnvPrefix();
@@ -144,7 +148,6 @@ suite('rdbgSockets', () => {
           return defaultValue;
         })
       };
-      (vscode.workspace.getConfiguration as sinon.SinonStub).resetBehavior();
       (vscode.workspace.getConfiguration as sinon.SinonStub).returns(configMock);
 
       const result = rdbgSockets.getRdbgSocketDirEnvPrefix();
