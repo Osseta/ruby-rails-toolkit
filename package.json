@@ -340,20 +340,18 @@
     "test": "npm run clean && npm run compile && vscode-test --extensionDevelopmentPath=. --extensionTestsPath=./out/test --setupTestsPath=./out/test/setup.js --reporter min"
   },
   "devDependencies": {
-    "@types/json5": "^0.0.30",
-    "@types/mocha": "^10.0.7",
+    "@types/mocha": "^10.0.10",
     "@types/node": "^20.19.0",
     "@types/sinon": "^17.0.4",
     "@types/vscode": "^1.93.0",
-    "@typescript-eslint/eslint-plugin": "^8.34.0",
-    "@typescript-eslint/parser": "^8.34.0",
+    "@typescript-eslint/eslint-plugin": "^8.62.1",
+    "@typescript-eslint/parser": "^8.62.1",
     "@vscode/test-cli": "^0.0.10",
     "@vscode/test-electron": "^2.5.2",
-    "eslint": "^9.28.0",
+    "eslint": "^9.39.4",
     "sinon": "^17.0.0",
     "source-map-support": "^0.5.21",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.5.4"
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "json5": "^2.2.3"
