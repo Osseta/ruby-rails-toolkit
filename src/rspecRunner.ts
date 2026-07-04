@@ -145,9 +145,11 @@ async function debugRubySpec(uri: vscode.Uri, line: number) {
         ensureRdbgSocketDirectory();
     }
     
-    // Start rdbg in the terminal with optional custom socket directory
+    // Start rdbg in the terminal with optional custom socket directory.
+    // HEADLESS must be unset so debugged feature specs run with a visible browser,
+    // matching buildRdbgCommand in appCommand.ts.
     const envPrefix = getRdbgSocketDirEnvPrefix();
-    const rdbgCmd = `${envPrefix}bundle exec rdbg --open --session-name=_RSPEC --command -- ${command}`;
+    const rdbgCmd = `${envPrefix}bundle exec rdbg --open --session-name=_RSPEC --command -- env -u HEADLESS ${command}`;
     rspecTerminal.sendText(rdbgCmd);
     
     // Wait for the rdbg socket to appear and then start debugging

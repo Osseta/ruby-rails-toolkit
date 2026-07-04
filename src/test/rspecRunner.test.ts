@@ -12,6 +12,7 @@ const expectedSockDir = path.join(os.tmpdir(), 'rdbg-socks-' + os.userInfo().use
 
 suite('Rspec Runner Test Suite', () => {
 	let utils: any;
+	let mockTerminal: any;
 
 	setup(() => {
 		utils = require('../utils');
@@ -20,7 +21,7 @@ suite('Rspec Runner Test Suite', () => {
 		sinon.stub(utils, 'workspaceHash').returns('mock-hash-1234');
 
 		// Create mock terminal
-		const mockTerminal = {
+		mockTerminal = {
 			sendText: sinon.stub(),
 			processId: Promise.resolve(12345),
 			name: 'RSpec Runner',
@@ -257,6 +258,21 @@ suite('Rspec Runner Test Suite', () => {
 			}
 
 			assert.strictEqual(ensureRdbgSocketDirectoryStub.called, true);
+		});
+
+		test('debugRubySpec unsets HEADLESS in the rdbg command it sends to the terminal', async () => {
+			const mockUri = { fsPath: '/test/workspace/spec/models/user_spec.rb' } as vscode.Uri;
+
+			const { debugRubySpec } = await import('../rspecRunner');
+			await debugRubySpec(mockUri, 11);
+
+			assert.strictEqual(mockTerminal.sendText.calledOnce, true, 'expected one command sent to the terminal');
+			const sentCommand: string = mockTerminal.sendText.firstCall.args[0];
+			assert.strictEqual(
+				sentCommand.includes('--command -- env -u HEADLESS bundle exec rspec spec/models/user_spec.rb:12'),
+				true,
+				`rdbg command must unset HEADLESS before running rspec, got: ${sentCommand}`
+			);
 		});
 
 		test('debugRubySpec should include RUBY_DEBUG_SOCK_DIR when setting is enabled', async () => {
