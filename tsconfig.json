@@ -9,6 +9,9 @@
 		],
 		"sourceMap": true,
 		"rootDir": "src",
+		"types": ["node"],   /* TS 6 no longer auto-discovers @types packages; node globals (process, Buffer, path, fs, ...) require explicit opt-in */
+		"esModuleInterop": false,   /* TS 6 flipped this default to true, which wraps `import * as x from 'builtin'` in __importStar and copies frozen builtin property descriptors, breaking sinon.stub() on core modules; pin the prior default to preserve existing runtime/test behavior */
+		"ignoreDeprecations": "6.0",   /* explicit esModuleInterop:false is deprecated ahead of removal in TS 7; still fully supported in TS 6 */
 		"strict": true   /* enable all strict type-checking options */
 		/* Additional Checks */
 		// "noImplicitReturns": true, /* Report error when not all code paths in function return a value. */
