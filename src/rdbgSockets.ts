@@ -1,9 +1,23 @@
 import * as vscode from 'vscode';
+import * as os from 'os';
+import * as path from 'path';
 import { listRdbgSocks, unlinkSocket, extractPidFromRdbgSocketPath } from './utils';
 import { RdbgSocketPath } from './types';
 import { FsHelper } from './fsHelper';
 
-export const RDBG_SOCK_DIR = '/tmp/rdbg-socks';
+/**
+ * Computes the per-user rdbg socket directory.
+ *
+ * The directory lives under the system temp folder with a username suffix, e.g.
+ * `<os-tmpdir>/rdbg-socks-<username>`. On macOS `os.tmpdir()` is already per-user,
+ * but on Linux `/tmp` is shared across accounts, so the username suffix is what
+ * prevents multi-user permission (EACCES) collisions. Using `os.tmpdir()` also
+ * makes the path valid on Windows, where `/tmp` does not exist.
+ * @returns The absolute path to this user's rdbg socket directory
+ */
+export function getRdbgSockDir(): string {
+    return path.join(os.tmpdir(), 'rdbg-socks-' + os.userInfo().username);
+}
 
 /**
  * Gets the RDBG socket directory environment variable prefix based on user settings.
@@ -12,11 +26,11 @@ export const RDBG_SOCK_DIR = '/tmp/rdbg-socks';
 export function getRdbgSocketDirEnvPrefix(): string {
     const config = vscode.workspace.getConfiguration('rubyToolkit');
     const useCustomSocketDir = config.get('useCustomRdbgSocketDirectory', true);
-    
+
     if (useCustomSocketDir) {
-        return `RUBY_DEBUG_SOCK_DIR=${RDBG_SOCK_DIR} `;
+        return `RUBY_DEBUG_SOCK_DIR=${getRdbgSockDir()} `;
     }
-    
+
     return '';
 }
 
@@ -25,8 +39,9 @@ export function getRdbgSocketDirEnvPrefix(): string {
  * Creates the directory if it doesn't exist.
  */
 export function ensureRdbgSocketDirectory(): void {
-    if (!FsHelper.existsSync(RDBG_SOCK_DIR)) {
-        FsHelper.mkdirSync(RDBG_SOCK_DIR, { recursive: true });
+    const sockDir = getRdbgSockDir();
+    if (!FsHelper.existsSync(sockDir)) {
+        FsHelper.mkdirSync(sockDir, { recursive: true });
     }
 }
 

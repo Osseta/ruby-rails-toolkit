@@ -7,13 +7,28 @@ This extension now supports configuring whether to use a custom RDBG socket dire
 **Setting**: `rubyToolkit.useCustomRdbgSocketDirectory`
 - **Type**: Boolean
 - **Default**: `true`
-- **Description**: Use custom RDBG socket directory (/tmp/rdbg-socks) for debugging sessions. When disabled, uses the default rdbg socket location.
+- **Description**: Use a custom RDBG socket directory (a per-user directory in the system temp folder) for debugging sessions. When disabled, uses the default rdbg socket location.
+
+## Socket Directory Path
+
+The custom directory is a per-user directory computed at runtime using the formula:
+
+```
+<os-tmpdir>/rdbg-socks-<username>
+```
+
+where `<os-tmpdir>` is the operating system's temp directory (`os.tmpdir()`) and `<username>` is the current user's account name (`os.userInfo().username`).
+
+The username suffix is important for portability:
+- On macOS, `os.tmpdir()` already resolves to a per-user location, so collisions are unlikely.
+- On Linux, `/tmp` is shared across all accounts; without the username suffix the first user to create the directory would own it and other users would hit `EACCES`. The suffix gives each user their own directory.
+- Using `os.tmpdir()` (rather than a hardcoded `/tmp`) also keeps the path valid on Windows, where `/tmp` does not exist.
 
 ## How it Works
 
 When this setting is **enabled** (default):
-- The extension sets the `RUBY_DEBUG_SOCK_DIR=/tmp/rdbg-socks` environment variable when launching rdbg commands
-- This creates a centralized location for all debugging socket files
+- The extension sets the `RUBY_DEBUG_SOCK_DIR=<os-tmpdir>/rdbg-socks-<username>` environment variable when launching rdbg commands
+- This creates a per-user, centralized location for all debugging socket files
 - Enables better socket management and cleanup
 
 When this setting is **disabled**:

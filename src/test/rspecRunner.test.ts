@@ -1,8 +1,14 @@
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
+import * as os from 'os';
+import * as path from 'path';
 import { isSpecLine, activate, deactivate, specRelativePath } from '../rspecRunner';
 import * as rdbgSockets from '../rdbgSockets';
+
+// Compose the expected per-user socket directory the same way the source does, so
+// the tests never hardcode a literal path (which would be wrong on other machines/OSes).
+const expectedSockDir = path.join(os.tmpdir(), 'rdbg-socks-' + os.userInfo().username);
 
 suite('Rspec Runner Test Suite', () => {
 	let utils: any;
@@ -271,10 +277,10 @@ suite('Rspec Runner Test Suite', () => {
 			// Test the command construction logic directly
 			const relativePath = 'spec/models/user_spec.rb';
 			const command = `bundle exec rspec ${relativePath}`;
-			const expectedRdbgCmd = `RUBY_DEBUG_SOCK_DIR=${rdbgSockets.RDBG_SOCK_DIR} bundle exec rdbg --open --session-name=_RSPEC --command -- ${command}`;
-			
+			const expectedRdbgCmd = `RUBY_DEBUG_SOCK_DIR=${rdbgSockets.getRdbgSockDir()} bundle exec rdbg --open --session-name=_RSPEC --command -- ${command}`;
+
 			// Verify the expected command includes the socket directory
-			assert.strictEqual(expectedRdbgCmd.includes('RUBY_DEBUG_SOCK_DIR=/tmp/rdbg-socks'), true);
+			assert.strictEqual(expectedRdbgCmd.includes(`RUBY_DEBUG_SOCK_DIR=${expectedSockDir}`), true);
 			assert.strictEqual(expectedRdbgCmd.includes('bundle exec rdbg'), true);
 			assert.strictEqual(expectedRdbgCmd.includes('--session-name=_RSPEC'), true);
 		});
@@ -308,8 +314,8 @@ suite('Rspec Runner Test Suite', () => {
 		});
 
 		test('debugRubySpec should use correct socket directory path', async () => {
-			// Test that the RDBG_SOCK_DIR constant is correct
-			assert.strictEqual(rdbgSockets.RDBG_SOCK_DIR, '/tmp/rdbg-socks');
+			// Test that getRdbgSockDir() returns the per-user directory under the system temp folder
+			assert.strictEqual(rdbgSockets.getRdbgSockDir(), expectedSockDir);
 		});
 	});
 

@@ -1,10 +1,16 @@
 import * as assert from 'assert';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
+import * as os from 'os';
+import * as path from 'path';
 import * as rdbgSockets from '../rdbgSockets';
 import { RdbgSocketPath } from '../types';
 import * as utils from '../utils';
 import { FsHelper } from '../fsHelper';
+
+// Compose the expected per-user socket directory the same way the source does, so
+// the tests never hardcode a literal path (which would be wrong on other machines/OSes).
+const expectedSockDir = path.join(os.tmpdir(), 'rdbg-socks-' + os.userInfo().username);
 
 let unlinkStub: sinon.SinonStub;
 
@@ -40,9 +46,16 @@ suite('rdbgSockets', () => {
     sandbox.restore();
   });
 
-  suite('RDBG_SOCK_DIR constant', () => {
-    test('should be set to /tmp/rdbg-socks', () => {
-      assert.strictEqual(rdbgSockets.RDBG_SOCK_DIR, '/tmp/rdbg-socks');
+  suite('getRdbgSockDir', () => {
+    test('returns a per-user directory under the system temp folder', () => {
+      assert.strictEqual(rdbgSockets.getRdbgSockDir(), expectedSockDir);
+    });
+
+    test('includes the current username as a suffix', () => {
+      assert.ok(
+        rdbgSockets.getRdbgSockDir().endsWith('rdbg-socks-' + os.userInfo().username),
+        'socket dir should end with rdbg-socks-<username>'
+      );
     });
   });
 
@@ -53,8 +66,8 @@ suite('rdbgSockets', () => {
 
       rdbgSockets.ensureRdbgSocketDirectory();
 
-      assert.strictEqual(existsSyncStub.calledWith('/tmp/rdbg-socks'), true);
-      assert.strictEqual(mkdirSyncStub.calledWith('/tmp/rdbg-socks', { recursive: true }), true);
+      assert.strictEqual(existsSyncStub.calledWith(expectedSockDir), true);
+      assert.strictEqual(mkdirSyncStub.calledWith(expectedSockDir, { recursive: true }), true);
     });
 
     test('should not create directory if it already exists', () => {
@@ -63,7 +76,7 @@ suite('rdbgSockets', () => {
 
       rdbgSockets.ensureRdbgSocketDirectory();
 
-      assert.strictEqual(existsSyncStub.calledWith('/tmp/rdbg-socks'), true);
+      assert.strictEqual(existsSyncStub.calledWith(expectedSockDir), true);
       assert.strictEqual(mkdirSyncStub.called, false);
     });
   });
@@ -148,7 +161,7 @@ suite('rdbgSockets', () => {
       (vscode.workspace.getConfiguration as sinon.SinonStub).returns(configMock);
 
       const result = rdbgSockets.getRdbgSocketDirEnvPrefix();
-      assert.strictEqual(result, 'RUBY_DEBUG_SOCK_DIR=/tmp/rdbg-socks ');
+      assert.strictEqual(result, `RUBY_DEBUG_SOCK_DIR=${expectedSockDir} `);
     });
 
     test('returns empty string when setting is disabled', () => {
@@ -180,7 +193,7 @@ suite('rdbgSockets', () => {
       (vscode.workspace.getConfiguration as sinon.SinonStub).returns(configMock);
 
       const result = rdbgSockets.getRdbgSocketDirEnvPrefix();
-      assert.strictEqual(result, 'RUBY_DEBUG_SOCK_DIR=/tmp/rdbg-socks ');
+      assert.strictEqual(result, `RUBY_DEBUG_SOCK_DIR=${expectedSockDir} `);
     });
   });
 });

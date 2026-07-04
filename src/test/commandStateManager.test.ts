@@ -223,6 +223,53 @@ suite('CommandStateManager Tests', () => {
         assert.ok(clearIntervalSpy.called, 'clearInterval should be called during dispose');
     });
 
+    suite('setPollingEnabled Tests', () => {
+        test('disabling clears the polling interval', () => {
+            manager = new CommandStateManager({ onUpdate: onUpdateCallback }, mockCommands);
+            // Interval is started in the constructor.
+            assert.notStrictEqual((manager as any).pollingInterval, null, 'polling should be active initially');
+
+            manager.setPollingEnabled(false);
+
+            assert.strictEqual((manager as any).pollingInterval, null, 'polling interval should be cleared when disabled');
+        });
+
+        test('enabling from stopped restarts the interval and triggers an immediate poll', async () => {
+            manager = new CommandStateManager({ onUpdate: onUpdateCallback }, mockCommands);
+            await new Promise(resolve => setTimeout(resolve, 10));
+
+            manager.setPollingEnabled(false);
+            assert.strictEqual((manager as any).pollingInterval, null, 'precondition: polling stopped');
+
+            // Spy on the private poll method to prove an immediate poll fires on re-enable.
+            const pollSpy = sandbox.spy(manager as any, 'pollSessionStates');
+
+            manager.setPollingEnabled(true);
+
+            assert.notStrictEqual((manager as any).pollingInterval, null, 'polling interval should be restarted when enabled');
+            assert.ok(pollSpy.calledOnce, 'an immediate poll should fire when re-enabling');
+
+            await new Promise(resolve => setTimeout(resolve, 10));
+        });
+
+        test('is idempotent: double-disable and double-enable are safe', () => {
+            manager = new CommandStateManager({ onUpdate: onUpdateCallback }, mockCommands);
+
+            // Double-disable: second call is a no-op, interval stays null.
+            manager.setPollingEnabled(false);
+            manager.setPollingEnabled(false);
+            assert.strictEqual((manager as any).pollingInterval, null, 'double-disable should keep interval null');
+
+            // Enable, then enabling again should not replace the existing interval.
+            manager.setPollingEnabled(true);
+            const firstInterval = (manager as any).pollingInterval;
+            assert.notStrictEqual(firstInterval, null, 'polling should be active after enable');
+
+            manager.setPollingEnabled(true);
+            assert.strictEqual((manager as any).pollingInterval, firstInterval, 'double-enable should keep the same interval (no-op)');
+        });
+    });
+
     suite('Debug Session Tracking Tests', () => {
         test('should register debug session and update debugActive state', async () => {
             // Setup: Create manager

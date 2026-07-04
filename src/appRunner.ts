@@ -161,6 +161,21 @@ export function registerAppRunnerTreeView(context: vscode.ExtensionContext) {
     context.subscriptions.push(treeView);
     logger.debug('AppRunner TreeView created and registered');
 
+    // Pause background polling while the App Runner view is hidden and resume it when
+    // shown, so a collapsed/backgrounded view does not poll process state every 2s.
+    // The state manager is created lazily during the provider's async refresh(), so it
+    // may not exist yet; resolve it lazily and no-op gracefully when null.
+    context.subscriptions.push(treeView.onDidChangeVisibility((e) => {
+        logger.debug('AppRunner TreeView visibility changed', { visible: e.visible });
+        provider.getStateManager()?.setPollingEnabled(e.visible);
+    }));
+    // Initialize from the current visibility. If the manager has not been created yet
+    // this is a no-op; the first poll cycle may run once before the visibility listener
+    // pauses it, which is acceptable (no elaborate synchronization needed).
+    if (!treeView.visible) {
+        provider.getStateManager()?.setPollingEnabled(false);
+    }
+
     // Dispose the CommandStateManager on deactivation. The manager is created lazily
     // inside refresh(), so resolve it at dispose time rather than capturing it now.
     context.subscriptions.push({

@@ -84,6 +84,35 @@ export class CommandStateManager {
         this.pollingInterval = setInterval(() => { void this.pollSessionStates(); }, 2000);
     }
 
+    /**
+     * Enables or disables background polling. Idempotent in both directions.
+     *
+     * Disabling clears the polling interval (so a hidden view stops doing work).
+     * Enabling from a stopped state restarts the interval AND fires one immediate
+     * poll so the view is up to date the moment it becomes visible again.
+     * @param enabled Whether polling should be active
+     */
+    public setPollingEnabled(enabled: boolean): void {
+        if (enabled) {
+            if (this.pollingInterval) {
+                // Already polling: no-op.
+                return;
+            }
+            this.logger.debug('Enabling CommandStateManager polling');
+            this.startPolling();
+            // Refresh immediately so a re-shown view does not wait a full interval.
+            void this.pollSessionStates();
+        } else {
+            if (!this.pollingInterval) {
+                // Already stopped: no-op.
+                return;
+            }
+            this.logger.debug('Disabling CommandStateManager polling');
+            clearInterval(this.pollingInterval);
+            this.pollingInterval = null;
+        }
+    }
+
     private setButtonState(code: string, state: ProcessState): boolean {
         const previousState = this.buttonStates[code];
         this.buttonStates[code] = state;
