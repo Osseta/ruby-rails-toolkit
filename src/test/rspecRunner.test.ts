@@ -449,10 +449,10 @@ suite('Rspec Runner Test Suite', () => {
 		setup(() => {
 			// Stub rdbg socket functions
 			ensureRdbgSocketDirectoryStub = sinon.stub(rdbgSockets, 'ensureRdbgSocketDirectory');
-			
+			waitForRdbgSocketStub = sinon.stub(rdbgSockets, 'waitForRdbgSocket').resolves('/tmp/rdbg-socks/socket');
+
 			// Stub appCommand functions
 			const appCommand = require('../appCommand');
-			waitForRdbgSocketStub = sinon.stub(appCommand, 'waitForRdbgSocket').resolves('/tmp/rdbg-socks/socket');
 			startVSCodeDebugSessionStub = sinon.stub(appCommand, 'startVSCodeDebugSession').resolves();
 		});
 

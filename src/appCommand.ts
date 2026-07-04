@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import { listRdbgSocks } from './utils';
 import { getLogger } from './logger';
 import { FsHelper } from './fsHelper';
-import { checkAndCleanRdbgSocket, ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix } from './rdbgSockets';
+import { ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix, waitForRdbgSocket } from './rdbgSockets';
 
 const APP_COMMANDS_FILENAME = 'app_commands.jsonc';
 const VSCODE_DIR = '.vscode';
@@ -67,8 +67,8 @@ export function appCommandsFileExists(): boolean {
 
 /**
  * Loads the AppConfig from the .vscode/app_commands.jsonc file.
+ * Returns the default config if the file does not exist or cannot be parsed.
  * @returns The loaded AppConfig object
- * @throws if the file does not exist or is invalid
  */
 export function loadAppConfig(): AppConfig {
     const filePath = getAppCommandsFilePath();
@@ -269,31 +269,30 @@ function getAdditionalForbiddenVars(): string[] {
 }
 
 /**
- * Runs a command using ProcessTracker. Handles both Ruby (with rdbg) and shell commands.
+ * Shared command-start pipeline used by both runCommand and runAndDebugCommand.
+ * Acquires the command lock, builds the (rdbg-wrapped, for Ruby) command, spawns
+ * and tracks the process, and optionally waits for the rdbg socket and attaches a
+ * VS Code debug session.
  * @param command The command to run
- * @param waitFlag Optional wait flag override for rdbg (defaults to '-n' for no wait)
+ * @param opts.waitForDebugger When true, waits for the rdbg socket and attaches a debug session
+ * @param opts.waitFlag The rdbg wait flag ('-n' = no wait, '' = wait for debugger)
  */
-export async function runCommand(command: Command, waitFlag: string = '-n') {
+async function startCommand(command: Command, opts: { waitForDebugger: boolean; waitFlag: string }): Promise<void> {
     const logger = getLogger();
-    logger.info(`Starting command: ${command.code}`, { 
-        description: command.description,
-        commandType: command.commandType,
-        waitFlag
-    });
-    
+
     return await FileLockManager.withLock(command.code, async () => {
         let commandToRun = command.command;
 
         if (command.commandType === 'ruby') {
             // Prepend rdbg to the command for debugging
-            commandToRun = buildRdbgCommand(command.code, command.command, waitFlag);
-            logger.debug(`Built rdbg command for ${command.code}`, { commandToRun });
+            commandToRun = buildRdbgCommand(command.code, command.command, opts.waitFlag);
+            logger.debug(opts.waitForDebugger ? `Built rdbg command for debugging ${command.code}` : `Built rdbg command for ${command.code}`, { commandToRun });
         }
-        
+
         // Get additional forbidden environment variables based on feature states
         const additionalForbiddenVars = getAdditionalForbiddenVars();
         logger.debug(`Additional forbidden vars for ${command.code}`, { additionalForbiddenVars });
-        
+
         const childProcess = await ProcessTracker.spawnAndTrack({
             code: command.code,
             command: commandToRun,
@@ -301,13 +300,40 @@ export async function runCommand(command: Command, waitFlag: string = '-n') {
             additionalForbiddenVars
         });
 
-        logger.debug(`Process spawned for ${command.code}`, { pid: childProcess.pid });
+        logger.debug(opts.waitForDebugger ? `Debug process spawned for ${command.code}` : `Process spawned for ${command.code}`, { pid: childProcess.pid });
 
         // Show output channel if setting is enabled
         await showOutputChannelIfEnabled(command.code);
-        
-        logger.info(`Command ${command.code} started successfully`);
+
+        if (opts.waitForDebugger) {
+            // Wait for the rdbg socket to appear and then start debugging
+            logger.debug(`Waiting for rdbg socket for ${command.code}`);
+            const socketFile = await waitForRdbgSocket(command.code);
+            logger.info(`Found rdbg socket for ${command.code}`, { socketFile });
+
+            // Start VS Code debugger and attach to rdbg
+            await startVSCodeDebugSession(command.code, socketFile);
+            logger.info(`Debug session started for ${command.code}`);
+        } else {
+            logger.info(`Command ${command.code} started successfully`);
+        }
     }, {}, onLockAcquiredCallback);
+}
+
+/**
+ * Runs a command using ProcessTracker. Handles both Ruby (with rdbg) and shell commands.
+ * @param command The command to run
+ * @param waitFlag Optional wait flag override for rdbg (defaults to '-n' for no wait)
+ */
+export async function runCommand(command: Command, waitFlag: string = '-n') {
+    const logger = getLogger();
+    logger.info(`Starting command: ${command.code}`, {
+        description: command.description,
+        commandType: command.commandType,
+        waitFlag
+    });
+
+    return await startCommand(command, { waitForDebugger: false, waitFlag });
 }
 
 /**
@@ -317,7 +343,7 @@ export async function runCommand(command: Command, waitFlag: string = '-n') {
  */
 export async function runAndDebugCommand(command: Command) {
     const logger = getLogger();
-    
+
     if (command.commandType !== 'ruby') {
         logger.error(`Attempted to run & debug non-Ruby command: ${command.code}`);
         throw new Error('Run & Debug is only supported for Ruby commands');
@@ -325,36 +351,8 @@ export async function runAndDebugCommand(command: Command) {
 
     logger.info(`Starting Run & Debug for command: ${command.code}`);
 
-    return await FileLockManager.withLock(command.code, async () => {
-        // Start the command with wait flag (empty string means wait for debugger)
-        const commandToRun = buildRdbgCommand(command.code, command.command, '');
-        logger.debug(`Built rdbg command for debugging ${command.code}`, { commandToRun });
-        
-        // Get additional forbidden environment variables based on feature states
-        const additionalForbiddenVars = getAdditionalForbiddenVars();
-        logger.debug(`Additional forbidden vars for ${command.code}`, { additionalForbiddenVars });
-        
-        const childProcess = await ProcessTracker.spawnAndTrack({
-            code: command.code,
-            command: commandToRun,
-            args: [],
-            additionalForbiddenVars
-        });
-
-        logger.debug(`Debug process spawned for ${command.code}`, { pid: childProcess.pid });
-
-        // Show output channel if setting is enabled
-        await showOutputChannelIfEnabled(command.code);
-
-        // Wait for the rdbg socket to appear and then start debugging
-        logger.debug(`Waiting for rdbg socket for ${command.code}`);
-        const socketFile = await waitForRdbgSocket(command.code);
-        logger.info(`Found rdbg socket for ${command.code}`, { socketFile });
-
-        // Start VS Code debugger and attach to rdbg
-        await startVSCodeDebugSession(command.code, socketFile);
-        logger.info(`Debug session started for ${command.code}`);
-    }, {}, onLockAcquiredCallback);
+    // Start the command with wait flag (empty string means wait for debugger)
+    return await startCommand(command, { waitForDebugger: true, waitFlag: '' });
 }
 
 /**
@@ -435,14 +433,7 @@ export async function debugCommand(command: Command) {
             throw new Error(`No rdbg socket found for PID: ${pid}\nAvailable sockets:\n${socksResult.stdout}`);
         }
         // Start a VS Code debug session attached to this socket
-        await vscode.debug.startDebugging(undefined, {
-            type: 'rdbg',
-            name: `Attach to rdbg (${command.code})`,
-            request: 'attach',
-            debugPort: socketFile,
-            autoAttach: true,
-            cwd: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd(),
-        });
+        await startVSCodeDebugSession(command.code, socketFile);
     }, {}, onLockAcquiredCallback);
 }
 
@@ -477,48 +468,6 @@ async function showOutputChannelIfEnabled(commandCode: string): Promise<void> {
             outputChannel.show(true);
         }
     }
-}
-
-/**
- * Helper function to wait for an rdbg socket to appear and return it.
- * @param sessionName The session name to look for in the socket list
- * @param maxRetries Maximum number of retry attempts (default: 10)
- * @param retryInterval Interval between retries in milliseconds (default: 500)
- * @returns The socket file path
- * @throws Error if socket is not found after all retries
- */
-export async function waitForRdbgSocket(sessionName: string, maxRetries: number = 10, retryInterval: number = 500): Promise<string> {
-    let socketFile: string | undefined;
-    let lastSocksResult: { stdout: string } | undefined;
-
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
-        try {
-            const socksResult = await listRdbgSocks();
-            lastSocksResult = socksResult;
-            const lines = socksResult.stdout.split('\n').filter(Boolean);
-            socketFile = lines.find((line: string) => line.includes(`-${sessionName}`));
-
-            if (socketFile) {
-              if (await checkAndCleanRdbgSocket(socketFile)) {
-                return socketFile;
-              }
-            }
-            
-            // Wait before the next attempt (except on the last attempt)
-            if (attempt < maxRetries - 1) {
-                await new Promise(resolve => setTimeout(resolve, retryInterval));
-            }
-        } catch (error) {
-            // If this is the last attempt, let the error propagate
-            if (attempt === maxRetries - 1) {
-                throw new Error(`Failed to find rdbg socket for ${sessionName} session after ${maxRetries} attempts\nLast error: ${String(error)}\nAvailable sockets:\n${lastSocksResult?.stdout || 'Unable to list sockets'}`);
-            }
-            // Otherwise, wait and try again
-            await new Promise(resolve => setTimeout(resolve, retryInterval));
-        }
-    }
-
-    throw new Error(`No rdbg socket found for ${sessionName} session\nAvailable sockets:\n${lastSocksResult?.stdout || 'Unable to list sockets'}`);
 }
 
 /**

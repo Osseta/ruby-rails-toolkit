@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix } from './rdbgSockets';
+import { ensureRdbgSocketDirectory, getRdbgSocketDirEnvPrefix, waitForRdbgSocket } from './rdbgSockets';
 import { getOrCreateTerminal } from './utils';
-import { waitForRdbgSocket, startVSCodeDebugSession } from './appCommand';
+import { startVSCodeDebugSession } from './appCommand';
 
 // Utility: determine if a line is a spec/test line
 /**

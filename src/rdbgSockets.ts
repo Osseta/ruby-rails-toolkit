@@ -59,71 +59,43 @@ export async function checkAndCleanRdbgSocket(socket: RdbgSocketPath): Promise<b
 }
 
 /**
- * Cleans up stale rdbg socket files that are not attached to any process.
- * Uses checkAndCleanRdbgSocket for each socket.
+ * Helper function to wait for an rdbg socket to appear and return it.
+ * @param sessionName The session name to look for in the socket list
+ * @param maxRetries Maximum number of retry attempts (default: 10)
+ * @param retryInterval Interval between retries in milliseconds (default: 500)
+ * @returns The socket file path
+ * @throws Error if socket is not found after all retries
  */
-export async function cleanupStaleRdbgSockets(): Promise<void> {
-    const { stdout } = await listRdbgSocks();
-    const sockets = stdout.split('\n').map((line: string) => line.trim()).filter(Boolean);
-    for (const socket of sockets) {
-        await checkAndCleanRdbgSocket(socket);
-    }
-}
+export async function waitForRdbgSocket(sessionName: string, maxRetries: number = 10, retryInterval: number = 500): Promise<string> {
+    let socketFile: string | undefined;
+    let lastSocksResult: { stdout: string } | undefined;
 
-/**
- * Finds the rdbg socket path for a given session name, without waiting.
- * @param sessionSuffix The session name or suffix to look for in the socket list
- * @returns The socket path if found, or null if not found
- */
-export async function findRdbgSocketForSession(sessionSuffix: string): Promise<RdbgSocketPath | null> {
-    try {
-        const { stdout } = await listRdbgSocks();
-        const line = stdout.split('\n').find(line => line.trim().endsWith(sessionSuffix));
-        if (line) {
-            return line.trim();
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+        try {
+            const socksResult = await listRdbgSocks();
+            lastSocksResult = socksResult;
+            const lines = socksResult.stdout.split('\n').filter(Boolean);
+            socketFile = lines.find((line: string) => line.includes(`-${sessionName}`));
+
+            if (socketFile) {
+              if (await checkAndCleanRdbgSocket(socketFile)) {
+                return socketFile;
+              }
+            }
+
+            // Wait before the next attempt (except on the last attempt)
+            if (attempt < maxRetries - 1) {
+                await new Promise(resolve => setTimeout(resolve, retryInterval));
+            }
+        } catch (error) {
+            // If this is the last attempt, let the error propagate
+            if (attempt === maxRetries - 1) {
+                throw new Error(`Failed to find rdbg socket for ${sessionName} session after ${maxRetries} attempts\nLast error: ${String(error)}\nAvailable sockets:\n${lastSocksResult?.stdout || 'Unable to list sockets'}`);
+            }
+            // Otherwise, wait and try again
+            await new Promise(resolve => setTimeout(resolve, retryInterval));
         }
-    } catch {
-        // Ignore errors, return null
     }
-    return null;
-}
 
-/**
- * Waits for an rdbg session socket to appear, polling at the specified interval.
- * @param sessionSuffix The session name or suffix to look for in the socket list
- * @param timeoutMs Maximum time to wait in milliseconds (default: 10000)
- * @param pollIntervalMs Polling interval in milliseconds (default: 250)
- * @returns The socket path if found, or null if not found within the timeout
- */
-export async function waitForRdbgSessionAndGetSocket(sessionSuffix: string, timeoutMs: number = 10000, pollIntervalMs: number = 250): Promise<string | null> {
-    // Debug: list initial rdbg sockets
-    try {
-        await listRdbgSocks();
-    } catch {
-        void vscode.window.showErrorMessage('Error listing initial rdbg sockets');
-    }
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-        const socket = await findRdbgSocketForSession(sessionSuffix);
-        if (socket) {
-            return socket;
-        }
-        await new Promise(res => setTimeout(res, pollIntervalMs));
-    }
-    return null;
-}
-
-/**
- * Cleans up and finds the rdbg socket path for a given session name, only cleaning the specific session.
- * @param sessionSuffix The session name or suffix to look for in the socket list
- * @returns The socket path if found after cleanup, or null if not found
- */
-export async function cleanupAndFindRdbgSocketForSession(sessionSuffix: string): Promise<string | null> {
-    const socket = await findRdbgSocketForSession(sessionSuffix);
-    if (socket) {
-        await checkAndCleanRdbgSocket(socket);
-        // After cleaning, check again if the socket still exists
-        return await findRdbgSocketForSession(sessionSuffix);
-    }
-    return null;
+    throw new Error(`No rdbg socket found for ${sessionName} session\nAvailable sockets:\n${lastSocksResult?.stdout || 'Unable to list sockets'}`);
 }

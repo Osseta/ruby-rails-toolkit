@@ -130,24 +130,6 @@ export class Logger {
     }
 
     /**
-     * Maps our LogLevel enum to VS Code's LogLevel
-     */
-    private mapToVSCodeLogLevel(level: LogLevel): vscode.LogLevel {
-        switch (level) {
-            case LogLevel.DEBUG:
-                return vscode.LogLevel.Debug;
-            case LogLevel.INFO:
-                return vscode.LogLevel.Info;
-            case LogLevel.WARN:
-                return vscode.LogLevel.Warning;
-            case LogLevel.ERROR:
-                return vscode.LogLevel.Error;
-            default:
-                return vscode.LogLevel.Info;
-        }
-    }
-
-    /**
      * Maps VS Code's LogLevel back to our LogLevel enum
      */
     private mapFromVSCodeLogLevel(level: vscode.LogLevel): LogLevel {

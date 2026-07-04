@@ -91,18 +91,47 @@ suite('rdbgSockets', () => {
     processKillStub.restore();
   });
 
-  test('waitForRdbgSessionAndGetSocket returns socket path if found', async () => {
+  test('waitForRdbgSocket returns socket when found on first attempt', async () => {
     const listRdbgSocksStub = require('../utils').listRdbgSocks as sinon.SinonStub;
-    listRdbgSocksStub.resolves({ stdout: '/tmp/sock1-SESSION\n/tmp/sock2\n' });
-    const result = await rdbgSockets.waitForRdbgSessionAndGetSocket('SESSION', 100, 10);
-    assert.strictEqual(result, '/tmp/sock1-SESSION');
+    listRdbgSocksStub.resolves({ stdout: '/tmp/rdbg-1234-SESSION\n/tmp/rdbg-5678-other\n' });
+    const extractPidStub = require('../utils').extractPidFromRdbgSocketPath as sinon.SinonStub;
+    extractPidStub.returns(1234);
+    const processKillStub = sinon.stub(process, 'kill'); // process exists -> not stale
+    try {
+      const result = await rdbgSockets.waitForRdbgSocket('SESSION', 3, 1);
+      assert.strictEqual(result, '/tmp/rdbg-1234-SESSION');
+    } finally {
+      processKillStub.restore();
+    }
   });
 
-  test('waitForRdbgSessionAndGetSocket returns null if not found', async () => {
+  test('waitForRdbgSocket cleans a stale socket then retries and returns the live one', async () => {
     const listRdbgSocksStub = require('../utils').listRdbgSocks as sinon.SinonStub;
-    listRdbgSocksStub.resolves({ stdout: '/tmp/sock1\n/tmp/sock2\n' });
-    const result = await rdbgSockets.waitForRdbgSessionAndGetSocket('SESSION', 50, 10);
-    assert.strictEqual(result, null);
+    listRdbgSocksStub.resolves({ stdout: '/tmp/rdbg-1234-SESSION\n' });
+    const extractPidStub = require('../utils').extractPidFromRdbgSocketPath as sinon.SinonStub;
+    extractPidStub.returns(1234);
+    const unlinkSocketStub = require('../utils').unlinkSocket as sinon.SinonStub;
+    // First check: process missing (stale, gets cleaned); second check: process alive.
+    const processKillStub = sinon.stub(process, 'kill');
+    processKillStub.onFirstCall().throws(new Error('No such process'));
+    processKillStub.onSecondCall().returns(true as any);
+    try {
+      const result = await rdbgSockets.waitForRdbgSocket('SESSION', 3, 1);
+      assert.strictEqual(result, '/tmp/rdbg-1234-SESSION');
+      assert.strictEqual(unlinkSocketStub.calledWith('/tmp/rdbg-1234-SESSION'), true);
+      assert.strictEqual(processKillStub.callCount, 2);
+    } finally {
+      processKillStub.restore();
+    }
+  });
+
+  test('waitForRdbgSocket throws when no socket found after maxRetries', async () => {
+    const listRdbgSocksStub = require('../utils').listRdbgSocks as sinon.SinonStub;
+    listRdbgSocksStub.resolves({ stdout: '/tmp/rdbg-1234-other\n' });
+    await assert.rejects(
+      () => rdbgSockets.waitForRdbgSocket('SESSION', 3, 1),
+      /No rdbg socket found for SESSION session/
+    );
   });
 
   suite('getRdbgSocketDirEnvPrefix', () => {
